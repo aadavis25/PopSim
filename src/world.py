@@ -61,8 +61,8 @@ class World:
         if dim is None:
             dim = [1, 1]
         return [
-            random.randint(0, self._world_dim[0] - (dim[0] + 1)),
-            random.randint(0, self._world_dim[1] - (dim[1] + 1)),
+            random.randint(0, self._world_dim[0] - dim[0]),
+            random.randint(0, self._world_dim[1] - dim[1]),
         ]
 
     def valid_pos(self, x, y):

@@ -22,20 +22,13 @@ Findings are ordered by severity. Fixes are the smallest ones I can see. Anythin
 | B3 | `HumanTarget`, `Human.talking_to` | Targets and conversation state previously mixed tuple and list forms. | **Fixed:** Human targets use named `HumanTarget(entity, age)` fields; conversation state remains consistently list-shaped. |
 | B4 | `Human.look_around`, `Human.interact`, `Human.walkabout` | **Fixed:** visibility sets exclude `self`; nearby interaction rejects self; wandering excludes self from random candidates. |
 | B5 | `World` state used by Humans | **Partially fixed:** race/obelisk objects are created per World and `_entities_to_add` is per-instance, but `_world_dim` and `_entities` remain class attributes. Move remaining mutable world state to each `World` instance. |
-| B6 | `world.py:111-119` `put_house` | `randint` upper bound is `_world_dim` (one past the last index), and a 4×4 house also overhangs the edge. Reproduced: `IndexError` in 355/2000 calls on a 40×40 world. At 900×900 the chance per call is lower but non-zero [inferred]. | Clamp the range to `[0, dim - house_dim - 1]`. |
-| B7 | `world.py:134-142` `nothing_here` | Returns `True` (free) when the footprint is out of bounds, because the check is skipped. `valid_pos(x + dim, y + dim)` treats the exclusive end as an inclusive index, so an entity that exactly fits against the far edge is never collision-checked. Reproduced: a House at `[38,38]` on 40×40 over a ResourceNode returned `True`. `put_entity` then raises `IndexError` while registering squares. | Check the last occupied cell `(x + dim - 1, y + dim - 1)`. Return `False` when out of bounds. |
-| B8 | `world.py:22-40` `encode_poss`/`decode_poss` | Encodes only min and max x per row, so rows with gaps are not preserved. `neighbors` of `(x, y)` contains `x-1` and `x+1` but not `x`, so decoding adds the node itself. Reproduced: `[[1,1],[3,1],[2,2]]` came back with an extra `[2,1]`. Neighbors from the cache therefore differ from a fresh build. | Store the `neighbors` row as the explicit list. Keep range encoding for `see` and `interact`, which are convex discs. |
-| B9 | `world.py:176-220`, `cfg/` | See below. | See below. |
+| B6 | `World.random_pos` | The maximum start coordinate excluded the last valid origin for an entity footprint. | **Fixed:** sample through `world_dim - footprint_dim`, inclusive; the footprint remains inside the world. |
+| B7 | `World.nothing_here` | Out-of-bounds footprints could be accepted, and the far-edge cell could be skipped during collision checks. | **Fixed:** reject out-of-bounds footprints and inspect every occupied cell, including footprints that exactly meet the edge. |
+| B8 | `World.get_nodes_within` | The former compressed position cache could fill row gaps and misrepresent the neighborhood. | **Fixed:** build explicit Euclidean-distance offsets; radius-two coverage checks both gaps and center inclusion. |
+| B9 | `World.get_nodes_within` | The former path-map JSON cache could be stale, overwrite a large file, and depend on the working directory. | **Fixed:** no on-disk path-map cache remains; only distance offsets are cached in process memory. |
 
 **B9 path-map cache.**
-- `cfg/path_map.json` has 249 999 lines, so it is a 500×500 map. The default window is 900×900 (`const.py:32-33`), so the default run never hits the cache. It rebuilds and **overwrites the 123 MB file**. Any `World(10, 10, 0)` does the same, including the existing test.
-- Validity is checked only by entry count. Changing `see_dist`/`interact_dist`, or using a different W×H with the same product, loads a wrong map silently.
-- The path is relative to the cwd. The file handle is never closed.
-- `cfg/` and `out/` are untracked and not in `.gitignore`, so a 123 MB file can be committed by accident.
-
-Fix options:
-- Smallest: key the cache file by `(w, h, see_dist, interact_dist)` and anchor it to `Path(__file__)`. Add `cfg/` and `out/` to `.gitignore`.
-- Better (**ask first**): see §3. Drop the cache entirely.
+The legacy `cfg/path_map.json` path and position encode/decode helpers are absent. `World.get_nodes_within` caches only offsets by distance; it applies each world's dimensions at lookup time. World construction creates no cache files.
 
 ### 1.2 Read, not reproduced
 

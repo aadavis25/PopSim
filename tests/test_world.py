@@ -100,6 +100,19 @@ def test_world_creates_race_objects_per_world(monkeypatch):
     assert first_race.get_obelysk() is not second_race.get_obelysk()
 
 
+def test_world_construction_does_not_create_path_map_cache(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(world_module, "FOOD_NODES", 0)
+    monkeypatch.setattr(World, "_world_dim", [500, 500])
+    monkeypatch.setattr(World, "_entities", set())
+    monkeypatch.setattr(World, "random_pos", lambda self, dim=None: [2, 3])
+    monkeypatch.setattr(World, "put_entity", lambda self, entity: None)
+
+    World(12, 14, 0)
+
+    assert not (tmp_path / "cfg").exists()
+
+
 def test_random_pos_stays_inside_requested_entity_bounds(monkeypatch):
     world = make_world(width=8, height=7)
     rng = random.Random(4)
@@ -110,6 +123,13 @@ def test_random_pos_stays_inside_requested_entity_bounds(monkeypatch):
     assert all(
         world.valid_pos(x, y) and world.valid_pos(x + 1, y + 2) for x, y in positions
     )
+
+
+def test_random_pos_can_use_last_valid_origin(monkeypatch):
+    world = make_world(width=8, height=7)
+    monkeypatch.setattr(world_module.random, "randint", lambda low, high: high)
+
+    assert world.random_pos([4, 3]) == [4, 4]
 
 
 def test_valid_pos_includes_grid_edges_but_rejects_outside_coordinates():
@@ -172,6 +192,26 @@ def test_get_nodes_within_uses_euclidean_distance_and_clips_to_grid():
     }
     assert positions(world.get_nodes_within([0, 0], 1)) == {(0, 0), (1, 0), (0, 1)}
     assert positions(world.get_nodes_within([5, 6], 0)) == {(5, 6)}
+
+
+def test_get_nodes_within_radius_two_preserves_circle_gaps():
+    world = make_world(width=7, height=7)
+
+    assert positions(world.get_nodes_within([3, 3], 2)) == {
+        (3, 3),
+        (2, 3),
+        (4, 3),
+        (3, 2),
+        (3, 4),
+        (2, 2),
+        (2, 4),
+        (4, 2),
+        (4, 4),
+        (1, 3),
+        (5, 3),
+        (3, 1),
+        (3, 5),
+    }
 
 
 def test_nothing_here_detects_occupied_cells_and_ignores_humans():

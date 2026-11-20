@@ -314,3 +314,15 @@ def test_human_target_exposes_named_fields():
     assert isinstance(human.get_target(), tuple)
     assert human.get_target().entity is entity
     assert human.get_target().age == 7
+
+
+def test_stop_talking_is_safe_after_partner_has_been_cleared():
+    human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
+    partner = SimpleNamespace(talking_to=[human, 2])
+    human.talking_to = [partner, 2]
+
+    human.stop_talking()
+    human.stop_talking()
+
+    assert human.talking_to == [None, 0]
+    assert partner.talking_to == [None, 0]
