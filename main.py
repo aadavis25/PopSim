@@ -1,5 +1,6 @@
 import argparse
 import logging
+import random
 import time
 from threading import Event, Lock, Thread
 
@@ -41,12 +42,21 @@ def parse_args(argv=None):
     parser.add_argument(
         "-p", "--population", default=PEOPLE, type=positive_int, help="number of people"
     )
+    parser.add_argument(
+        "--seed", type=int, default=None, help="random seed for a reproducible run"
+    )
     return parser.parse_args(argv)
 
 
 class Game:
-    def __init__(self, width, height, population):
-        self.the_world = World(width, height, population)
+    def __init__(self, width, height, population, seed=None):
+        self.seed = seed
+        self.the_world = World(
+            width,
+            height,
+            population,
+            rng=random.Random(seed),
+        )
         pg.init()
         pg.display.set_caption(TITLE)
         self.surface = pg.display.set_mode((width, height))
@@ -124,7 +134,11 @@ class Game:
 
 def main(argv=None):
     args = parse_args(argv)
-    Game(args.width, args.height, args.population).main()
+    seed = (
+        args.seed if args.seed is not None else random.SystemRandom().randrange(2**32)
+    )
+    print(f"seed: {seed}")
+    Game(args.width, args.height, args.population, seed).main()
 
 
 if __name__ == "__main__":

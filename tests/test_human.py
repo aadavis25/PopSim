@@ -2,7 +2,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.const import marry_chance, max_energy, marry_gender
+from src.const import (
+    devotion_drain,
+    devotion_refill,
+    friend_points,
+    marry_points,
+    max_devotion,
+    max_energy,
+    marry_gender,
+)
 from src.entity import Entity
 from src.human import Human, HumanTarget
 from src.memory import Memory
@@ -15,33 +23,36 @@ class FakeWorld:
         return 100_000
 
 
-def test_do_something_retargets_friend_from_old_memory(monkeypatch):
+def test_do_something_retargets_friend_from_old_memory():
     human = Human.__new__(Human)
     friend = Entity([5, 0])
     human._energy = 1
     human._napping = False
     human._house = None
     human._target = HumanTarget(None, 0)
-    human._the_call = 1
     human._can_see = set()
     human._friends = {friend}
     human._memories = {friend: Memory(friend, 0)}
     human._world = FakeWorld()
     human._pos = [0, 0]
+    human._race = race_with_obelysk()
     human.talking_to = [None, 0]
     human._ticks_per_move = 2
     human._movement_ticks = 0
-    walkabout_calls = []
-    monkeypatch.setattr(human, "walkabout", lambda: walkabout_calls.append(True))
 
     human.do_something()
 
-    assert walkabout_calls == []
     assert human.get_target().entity is friend
 
 
+def race_with_obelysk(pos=(50, 50)):
+    race = Race("Blue", (0, 0, 255))
+    race.set_obelysk(Obelysk(list(pos), race))
+    return race
+
+
 def make_moving_human(monkeypatch):
-    human = Human(None, [0, 0], "A", Race("Blue", (0, 0, 255)))
+    human = Human(None, [0, 0], "A", race_with_obelysk())
     human._world = FakeWorld()
     human._target = HumanTarget(Entity([10, 0]), 0)
     monkeypatch.setattr(human, "look_around", lambda: None)
@@ -49,16 +60,19 @@ def make_moving_human(monkeypatch):
     return human
 
 
-def test_human_moves_every_two_ticks_at_normal_rate(monkeypatch):
+def test_human_moves_once_per_configured_cadence(monkeypatch):
     human = make_moving_human(monkeypatch)
+    cadence = human._ticks_per_move
 
-    human.tick()
+    for _ in range(cadence - 1):
+        human.tick()
     assert human.get_pos() == [0, 0]
 
     human.tick()
     assert human.get_pos() == [1, 0]
 
-    human.tick()
+    for _ in range(cadence - 1):
+        human.tick()
     assert human.get_pos() == [1, 0]
 
     human.tick()
@@ -86,7 +100,7 @@ def test_movement_does_not_drain_energy(monkeypatch):
 
 
 def test_talking_spends_energy_per_active_tick():
-    human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
+    human = Human(FakeWorld(), [0, 0], "A", race_with_obelysk())
     partner = SimpleNamespace(talking_to=[human, 2])
     human._nearby = {Entity([0, 0])}
     human.talking_to = [partner, 2]
@@ -169,7 +183,7 @@ def test_home_rest_recovers_and_wakes_at_max_energy(monkeypatch):
     assert not human.get_napping()
 
 
-@pytest.mark.parametrize("busy_state", ["napping", "calling", "talking"])
+@pytest.mark.parametrize("busy_state", ["napping", "talking"])
 def test_interact_does_not_start_conversation_with_busy_human(busy_state):
     race = Race("Blue", (0, 0, 255))
     human = Human(FakeWorld(), [0, 0], "A", race)
@@ -178,8 +192,6 @@ def test_interact_does_not_start_conversation_with_busy_human(busy_state):
     target.set_target(old_target)
     if busy_state == "napping":
         target._napping = True
-    elif busy_state == "calling":
-        target._the_call = 0
     else:
         target.talking_to = [SimpleNamespace(), 5]
 
@@ -197,51 +209,92 @@ def test_interact_does_not_start_conversation_with_busy_human(busy_state):
         assert target.talking_to == [None, 0]
 
 
-def test_interact_uses_can_be_friends_when_ending_conversation(monkeypatch):
-    race = Race("Blue", (0, 0, 255))
-    human = Human(FakeWorld(), [0, 0], "A", race)
-    other = Human(FakeWorld(), [1, 0], "A", race)
-    human._gender = "F"
-    human.talking_to = [other, 0]
-    other.talking_to = [human, 0]
-    human._nearby = {other}
-    calls = []
-    monkeypatch.setattr(
-        human, "can_be_friends", lambda candidate: calls.append(candidate) or True
-    )
+class HouseWorld(FakeWorld):
+    def __init__(self):
+        self.placed = []
 
-    human.interact()
+    def put_entity(self, entity):
+        self.placed.append(entity)
 
-    assert calls == [other]
+
+def test_conversation_adds_points_and_friends_at_friend_threshold():
+    human = Human(FakeWorld(), [0, 0], "A", race_with_obelysk())
+    other = Human(FakeWorld(), [1, 0], "b", Race("Red", (255, 0, 0)))
+    human._relationship[other] = friend_points - 1
+    other._relationship[human] = friend_points - 1
+
+    human.stop_and_talk(other)
+
+    assert other in human._friends
+    assert human in other._friends
+    assert human._relationship[other] == friend_points
+    assert other._relationship[human] == friend_points
+    assert human.remember(other) is not None
+    assert other.remember(human) is not None
+
+
+def test_eligible_pair_marries_at_marry_threshold():
+    world = HouseWorld()
+    race = race_with_obelysk()
+    human = Human(world, [0, 0], "A", race)
+    other = Human(world, [1, 0], "A", race)
+    human._gender = marry_gender
+    other._gender = "F" if marry_gender == "M" else "M"
+    human._relationship[other] = marry_points - 1
+    other._relationship[human] = marry_points - 1
+
+    human.stop_and_talk(other)
+
+    assert human._spouse is other
+    assert other._spouse is human
+    assert len(world.placed) == 1
+
+
+def test_points_below_marry_threshold_do_not_marry():
+    world = HouseWorld()
+    race = race_with_obelysk()
+    human = Human(world, [0, 0], "A", race)
+    other = Human(world, [1, 0], "A", race)
+    human._gender = marry_gender
+    other._gender = "F" if marry_gender == "M" else "M"
+    human._relationship[other] = marry_points - 2
+    other._relationship[human] = marry_points - 2
+
+    human.stop_and_talk(other)
+
+    assert human._spouse is None
+    assert world.placed == []
+
+
+def test_ineligible_pair_does_not_marry_even_past_threshold():
+    world = HouseWorld()
+    race = race_with_obelysk()
+    human = Human(world, [0, 0], "A", race)
+    other = Human(world, [1, 0], "B", race)
+    human._gender = marry_gender
+    other._gender = "F" if marry_gender == "M" else "M"
+    human._relationship[other] = marry_points - 1
+    other._relationship[human] = marry_points - 1
+
+    human.stop_and_talk(other)
+
+    assert human._spouse is None
     assert other in human._friends
 
 
-def test_can_be_friends_uses_value_equality_for_chance(monkeypatch):
-    class Chance(int):
-        pass
-
-    human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
-    other = Human(FakeWorld(), [1, 0], "a", Race("Red", (255, 0, 0)))
-    monkeypatch.setattr("src.human.random.randint", lambda *_: Chance(marry_chance))
-
-    assert human.can_be_friends(other)
-
-
-def test_interact_does_not_marry_an_already_married_target(monkeypatch):
-    race = Race("Blue", (0, 0, 255))
-    human = Human(FakeWorld(), [0, 0], "A", race)
-    other = Human(FakeWorld(), [1, 0], "A", race)
-    other_spouse = Human(FakeWorld(), [2, 0], "B", race)
+def test_married_human_is_not_married_again():
+    world = HouseWorld()
+    race = race_with_obelysk()
+    human = Human(world, [0, 0], "A", race)
+    other = Human(world, [1, 0], "A", race)
+    other_spouse = Human(world, [2, 0], "B", race)
     human._gender = marry_gender
     other._gender = "F" if marry_gender == "M" else "M"
-    human._friends.add(other)
     other._spouse = other_spouse
-    human.talking_to = [other, 0]
-    other.talking_to = [human, 0]
-    human._nearby = {other}
-    monkeypatch.setattr("src.human.random.randint", lambda *_: 20)
+    human._relationship[other] = marry_points - 1
+    other._relationship[human] = marry_points - 1
 
-    human.interact()
+    human.stop_and_talk(other)
 
     assert human._spouse is None
     assert other._spouse is other_spouse
@@ -261,7 +314,7 @@ def test_get_married_does_not_replace_an_existing_spouse():
 
 
 def test_nap_clamps_energy_and_wakes_when_recovery_overshoots():
-    human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
+    human = Human(FakeWorld(), [0, 0], "A", race_with_obelysk())
     human._energy = max_energy - 3
     human._napping = True
 
@@ -272,7 +325,7 @@ def test_nap_clamps_energy_and_wakes_when_recovery_overshoots():
 
 
 def test_look_around_excludes_self_from_visible_and_nearby():
-    human = Human(None, [0, 0], "A", Race("Blue", (0, 0, 255)))
+    human = Human(None, [0, 0], "A", race_with_obelysk())
     other = Entity([1, 0])
     square = SimpleNamespace(get_entities=lambda: {human, other})
     human._world = SimpleNamespace(get_nodes_within=lambda *_: [square])
@@ -306,7 +359,7 @@ def test_add_memory_updates_existing_memory_without_duplicates():
 
 
 def test_human_target_exposes_named_fields():
-    human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
+    human = Human(FakeWorld(), [0, 0], "A", race_with_obelysk())
     entity = Entity([1, 1])
 
     human.set_target(HumanTarget(entity, 7))
@@ -317,7 +370,7 @@ def test_human_target_exposes_named_fields():
 
 
 def test_stop_talking_is_safe_after_partner_has_been_cleared():
-    human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
+    human = Human(FakeWorld(), [0, 0], "A", race_with_obelysk())
     partner = SimpleNamespace(talking_to=[human, 2])
     human.talking_to = [partner, 2]
 
@@ -326,3 +379,78 @@ def test_stop_talking_is_safe_after_partner_has_been_cleared():
 
     assert human.talking_to == [None, 0]
     assert partner.talking_to == [None, 0]
+
+
+def test_tick_rescans_vision_only_after_the_human_moves(monkeypatch):
+    human = Human(None, [0, 0], "A", race_with_obelysk())
+    scans = []
+    human._world = SimpleNamespace(
+        get_nodes_within=lambda pos, dist: scans.append(tuple(pos)) or []
+    )
+    monkeypatch.setattr(human, "interact", lambda: None)
+    monkeypatch.setattr(human, "do_something", lambda: None)
+
+    human.tick()
+    human.tick()
+    assert len(scans) == 2
+
+    human.set_pos([1, 0])
+    human.tick()
+    assert len(scans) == 4
+
+
+def test_arriving_at_target_releases_it(monkeypatch):
+    human = make_moving_human(monkeypatch)
+    human._target = HumanTarget(Entity([1, 0]), 0)
+    human._movement_ticks = human._ticks_per_move - 1
+
+    human.do_something()
+
+    assert human.get_pos() == [1, 0]
+    assert human.get_target().entity is None
+
+
+def test_touching_obelysk_recovers_energy_like_napping():
+    human = Human(FakeWorld(), [3, 3], "A", race_with_obelysk(pos=(0, 0)))
+    human._energy = 1000
+
+    human.do_something()
+
+    assert human.get_energy() == 1005
+    assert human.get_pos() == [3, 3]
+
+
+@pytest.mark.parametrize(("x", "energy_after"), [(12, 1000), (20, 999)])
+def test_talking_costs_energy_only_outside_obelysk_range(x, energy_after):
+    human = Human(FakeWorld(), [x, 0], "A", race_with_obelysk(pos=(0, 0)))
+    human._energy = 1000
+    human._nearby = {Entity([0, 0])}
+    human.talking_to = [Entity([0, 0]), 3]
+
+    human.interact()
+
+    assert human.get_energy() == energy_after
+
+
+def test_devotion_refills_near_obelysk_and_drains_away():
+    race = race_with_obelysk(pos=(0, 0))
+    near = Human(FakeWorld(), [12, 0], "A", race)
+    far = Human(FakeWorld(), [30, 0], "A", race)
+    near._devotion = 0
+    far._devotion = max_devotion
+
+    near._update_devotion()
+    far._update_devotion()
+
+    assert near.get_devotion() == devotion_refill
+    assert far.get_devotion() == max_devotion - devotion_drain
+
+
+def test_human_without_target_moves_toward_obelysk_without_storing_it():
+    human = Human(FakeWorld(), [0, 0], "A", race_with_obelysk(pos=(20, 0)))
+    human._movement_ticks = human._ticks_per_move - 1
+
+    human.do_something()
+
+    assert human.get_pos() == [1, 0]
+    assert human.get_target().entity is None

@@ -1,5 +1,4 @@
 import logging
-import random
 import threading
 
 import pygame as pg
@@ -19,11 +18,10 @@ from src.house import House
 from src.obelysk import Obelysk
 from src.race import Race
 from src import world as world_module
-from src.world import World
 
 
 class FakeWorld:
-    def __init__(self, width, height, population):
+    def __init__(self, width, height, population, rng=None):
         self.width = width
         self.height = height
         self.population = population
@@ -169,7 +167,6 @@ def test_game_quit_renders_frames_caps_fps_and_joins_world_thread(monkeypatch):
 
 def test_real_small_world_runs_headless_and_quits(monkeypatch):
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
-    monkeypatch.setattr(world_module.random, "randint", random.Random(4).randint)
     game = main.Game(40, 50, 0)
     threads = track_threads(monkeypatch)
     event_batches = iter(([], [pg.event.Event(pg.QUIT)]))
@@ -304,3 +301,20 @@ def test_world_loop_does_not_warn_or_wait_at_exact_tick_budget(caplog):
 
     assert waits == []
     assert not caplog.records
+
+
+def test_seed_flag_is_parsed_and_defaults_to_none():
+    assert main.parse_args(["--seed", "7"]).seed == 7
+    assert main.parse_args([]).seed is None
+
+
+def test_same_seed_builds_the_same_world():
+    def human_positions(seed):
+        game = main.Game(200, 200, 10, seed)
+        return sorted(
+            tuple(e.get_pos())
+            for e in game.the_world.get_entities()
+            if isinstance(e, world_module.Human)
+        )
+
+    assert human_positions(7) == human_positions(7)

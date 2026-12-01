@@ -1,11 +1,11 @@
 import random
+from types import SimpleNamespace
 
 from src.const import interact_dist, see_dist
 from src import world as world_module
 from src.entity import Entity
 from src.race import Race
 from src.world import World
-from src.world_square import WorldSquare
 
 
 class MovingEntity(Entity):
@@ -23,17 +23,25 @@ class MovingEntity(Entity):
 def make_world(width=6, height=7):
     world = World.__new__(World)
     world._world_dim = [width, height]
-    world._world = [[WorldSquare([x, y]) for x in range(width)] for y in range(height)]
+    world._rng = random.Random(0)
+    world._squares = {}
     world._entities = set()
     world._nodes_within_offsets = {}
     world._time = 0
     world._is_ticking = False
     world._entities_to_add = set()
+    world._next_key = 0
     return world
 
 
 def positions(nodes):
     return {tuple(node.get_pos()) for node in nodes}
+
+
+def occupy_every_square(world):
+    for x in range(world._world_dim[0]):
+        for y in range(world._world_dim[1]):
+            world.get_at([x, y]).append(MovingEntity([x, y]))
 
 
 def test_coordinate_accessors_name_width_and_height_axes():
@@ -58,12 +66,13 @@ def test_constructor_builds_height_rows_and_width_columns_and_registers_populati
 
     world = World(12, 14, 2)
 
-    assert len(world._world) == 14
-    assert all(len(row) == 12 for row in world._world)
-    assert world.get_world_dim() == [12, 14]
+    assert all(0 <= x < 12 and 0 <= y < 14 for x, y in world._squares)
+    assert world.get_dim() == [12, 14]
     assert world.get_time() == 0
     humans = {
-        entity for entity in world.get_entities() if isinstance(entity, world_module.Human)
+        entity
+        for entity in world.get_entities()
+        if isinstance(entity, world_module.Human)
     }
     assert len(humans) == 2
     assert {tuple(human.get_pos()) for human in humans} == {(2, 3)}
@@ -108,10 +117,9 @@ def test_world_construction_does_not_create_path_map_cache(monkeypatch, tmp_path
     assert not (tmp_path / "cfg").exists()
 
 
-def test_random_pos_stays_inside_requested_entity_bounds(monkeypatch):
+def test_random_pos_stays_inside_requested_entity_bounds():
     world = make_world(width=8, height=7)
-    rng = random.Random(4)
-    monkeypatch.setattr(world_module.random, "randint", rng.randint)
+    world._rng = random.Random(4)
 
     positions = [world.random_pos([2, 3]) for _ in range(100)]
 
@@ -120,9 +128,9 @@ def test_random_pos_stays_inside_requested_entity_bounds(monkeypatch):
     )
 
 
-def test_random_pos_can_use_last_valid_origin(monkeypatch):
+def test_random_pos_can_use_last_valid_origin():
     world = make_world(width=8, height=7)
-    monkeypatch.setattr(world_module.random, "randint", lambda low, high: high)
+    world._rng = SimpleNamespace(randint=lambda low, high: high)
 
     assert world.random_pos([4, 3]) == [4, 4]
 
@@ -164,19 +172,20 @@ def test_find_first_neighbor_searches_adjacent_grid_nodes():
         [3, 2],
     )
 
-    assert found is world.get_at([3, 2])
+    assert found.get_pos() == [3, 2]
     assert world.find_first_neighbor(start, lambda node, _: False, None) is None
 
 
-def test_get_at_maps_xy_to_row_major_storage():
+def test_get_at_returns_one_square_per_position():
     world = make_world(width=6, height=7)
 
-    assert world.get_at([4, 1]) is world._world[1][4]
+    assert world.get_at([4, 1]) is world.get_at([4, 1])
     assert world.get_at([4, 1]).get_pos() == [4, 1]
 
 
 def test_get_nodes_within_uses_euclidean_distance_and_clips_to_grid():
     world = make_world(width=6, height=7)
+    occupy_every_square(world)
 
     assert positions(world.get_nodes_within([3, 3], 1)) == {
         (3, 3),
@@ -191,6 +200,7 @@ def test_get_nodes_within_uses_euclidean_distance_and_clips_to_grid():
 
 def test_get_nodes_within_radius_two_preserves_circle_gaps():
     world = make_world(width=7, height=7)
+    occupy_every_square(world)
 
     assert positions(world.get_nodes_within([3, 3], 2)) == {
         (3, 3),
@@ -249,8 +259,7 @@ def test_put_entity_registers_all_occupied_cells_for_its_dimensions():
     assert entity in world.get_entities()
     assert all(entity in world.get_at([x, y]).get_entities() for x, y in expected)
     assert (
-        sum(entity in square.get_entities() for row in world._world for square in row)
-        == 6
+        sum(entity in square.get_entities() for square in world._squares.values()) == 6
     )
 
 
@@ -278,6 +287,7 @@ def test_do_tick_updates_entity_occupancy_after_movement():
     world.do_tick(entity)
 
     assert entity.tick_count == 1
+    assert (1, 1) not in world._squares
     assert entity not in world.get_at([1, 1]).get_entities()
     assert entity in world.get_at([2, 3]).get_entities()
 
@@ -298,15 +308,10 @@ def test_tick_advances_time_and_updates_every_entity():
     assert second in world.get_at([4, 6]).get_entities()
 
 
-def test_world_dimension_and_entity_accessors():
+def test_world_dimension_accessor():
     world = make_world(width=6, height=7)
-    entity = MovingEntity([2, 3])
-    world.get_entities().add(entity)
 
     assert world.get_dim() == [6, 7]
-    assert world.get_world_dim() == [6, 7]
-    assert world.get_max_dim() == 5
-    assert world.get_random_entity() is entity
 
 
 def test_human_look_around_classifies_visible_and_nearby_footprints():
@@ -387,41 +392,43 @@ def test_entity_added_during_tick_is_placed_between_ticks_and_ticks_next():
     assert added_entity.tick_count == 1
 
 
-def test_random_entity_excludes_requested_entity():
-    world = make_world()
-    excluded = MovingEntity([1, 1])
-    other = MovingEntity([2, 2])
-    world.get_entities().update({excluded, other})
-
-    assert world.get_random_entity(exclude=excluded) is other
-
-
-def test_random_entity_returns_none_when_only_excluded_entity_exists():
-    world = make_world()
-    excluded = MovingEntity([1, 1])
-    world.get_entities().add(excluded)
-
-    assert world.get_random_entity(exclude=excluded) is None
+def test_humans_stay_inside_world_bounds_while_moving():
+    world = World(60, 60, 40, rng=random.Random(0))
+    for _ in range(300):
+        world.tick()
+    for human in world.get_entities():
+        if isinstance(human, world_module.Human):
+            x, y = human.get_pos()
+            width, height = human.get_dim()
+            assert 0 <= x and x + width <= 60
+            assert 0 <= y and y + height <= 60
 
 
-def test_random_entity_cache_includes_entities_added_later():
-    world = make_world()
-    first = MovingEntity([1, 1])
-    world.put_entity(first)
-    assert world.get_random_entity() is first
+def test_human_in_last_row_and_column_ticks_inside_the_grid():
+    world = make_world(width=6, height=7)
+    race = Race("Blue", (0, 0, 255))
+    race.set_obelysk(world_module.Obelysk([50, 50], race))
+    human = world_module.Human(world, [5, 6], "A", race)
+    world.get_entities().add(human)
+    world.get_at([5, 6]).append(human)
 
-    later = MovingEntity([3, 3])
-    world.put_entity(later)
+    world.tick()
 
-    assert world.get_random_entity(exclude=first) is later
+    x, y = human.get_pos()
+    width, height = human.get_dim()
+    assert x + width <= 6
+    assert y + height <= 7
 
 
-def test_human_walkabout_does_not_select_itself():
-    world = make_world()
-    human = world_module.Human(world, [1, 1], "A", Race("Blue", (0, 0, 255)))
-    other = MovingEntity([3, 3])
-    world.get_entities().update({human, other})
+def test_same_seed_gives_the_same_humans_after_ticks():
+    def run():
+        world = World(60, 60, 50, rng=random.Random(7))
+        for _ in range(300):
+            world.tick()
+        return sorted(
+            tuple(e.get_pos())
+            for e in world.get_entities()
+            if isinstance(e, world_module.Human)
+        )
 
-    human.walkabout()
-
-    assert human.get_target().entity is other
+    assert run() == run()

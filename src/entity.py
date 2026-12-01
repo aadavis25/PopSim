@@ -1,5 +1,5 @@
 # entity
-from typing import List, Optional, Self
+from typing import List, Optional
 
 
 class Entity:
@@ -9,6 +9,12 @@ class Entity:
         self._pos = pos
         self._nearby = set()
         self._dim = dim
+        self._key = None
+
+    def __hash__(self):
+        # World assigns a per-world key on registration, so set iteration order repeats
+        # for the same seed. Unregistered entities fall back to identity.
+        return id(self) if self._key is None else self._key
 
     def interact(self):
         pass
@@ -21,9 +27,6 @@ class Entity:
 
     def set_pos(self, pos: List[int]):
         self._pos = pos
-
-    def set_nearby(self, array: List[Self]):
-        self._nearby = array
 
     def get_dim(self):
         return self._dim

@@ -3,14 +3,19 @@ import random
 from typing import List, NamedTuple, Optional, Self
 
 from src.const import (
+    devotion_drain,
+    devotion_refill,
     genders,
     human_dim,
     interaction_delay,
     interact_dist,
-    marry_chance,
+    friend_points,
+    marry_points,
+    points_per_conversation,
     marry_gender,
-    max_call,
+    max_devotion,
     max_energy,
+    near_obelysk_dist,
     see_dist,
     talking_to_max,
     want_to_see_ticks,
@@ -29,10 +34,11 @@ class HumanTarget(NamedTuple):
 
 
 class Human(Entity):
-    def __init__(self, world, pos: List[int], personality: str, race: Race):
+    def __init__(self, world, pos: List[int], personality: str, race: Race, rng=random):
         super().__init__(pos, human_dim)
         self._world = world
-        self._gender = random.choice(genders)
+        self._rng = rng
+        self._gender = self._rng.choice(genders)
         self._personality = personality
         self._friends = set()
         self._know = set()
@@ -40,23 +46,24 @@ class Human(Entity):
         self._spouse = None
         self._race = race
         self._energy = 3600
+        self._devotion = max_devotion
+        self._relationship = {}
         self._napping = False
         self._house = None
         self.clear_target()
         self._memories = {}
-        self._the_call = max_call
-        self._inventory = []
         self.talking_to = [None, 0]
         self.max_interactions_per_tick = 1
-        self._ticks_per_move = 2
+        self._ticks_per_move = 5
         self._movement_ticks = 0
+        self._looked_from = None
 
     def tick(self):
-        self.look_around()
+        if self.get_pos() != self._looked_from:
+            self.look_around()
         self.interact()
         self.do_something()
-        if self._the_call:
-            self._the_call -= 1
+        self._update_devotion()
 
     def interact(self):
         if self._energy <= 0:
@@ -69,40 +76,27 @@ class Human(Entity):
             if self.talking_to[0]:
                 if self.talking_to[1]:
                     self.talking_to[1] -= 1
-                    self._energy -= 1
+                    if not self.near_obelysk():
+                        self._energy -= 1
                     return
                 else:
                     other = self.talking_to[0]
                     self.stop_talking()
                     self.add_memory(other)
                     self.add_known(other)
-                    if self.can_be_friends(other):
-                        self.add_friend(other)
-                    if not self._spouse and not other._spouse:
-                        if (
-                            other in self._friends
-                            and self.can_be_spouse(other)
-                            and self.get_gender() == marry_gender
-                            and random.randint(1, marry_chance) == marry_chance
-                        ):
-                            self.get_married(other)
             if self._target.entity in self._nearby:
                 other = self._target.entity
                 self.clear_target()
             else:
-                other = random.choice(list(self._nearby))
+                other = self._rng.choice(list(self._nearby))
             if (
                 isinstance(other, Human)
                 and other is not self
                 and not other.get_napping()
-                and not other.calling()
                 and not other.talking_to[0]
                 and self.want_to_talk(other)
             ):
                 self.stop_and_talk(other)
-            if isinstance(other, Obelysk):
-                if other is self._race.get_obelysk():
-                    self._the_call = max_call
             if isinstance(other, House):
                 if self._energy <= 0 and self._house and self.am_at_house():
                     self.nap()
@@ -128,6 +122,7 @@ class Human(Entity):
         self._can_see.clear()
         self._nearby.clear()
         pos = self.get_pos()
+        self._looked_from = list(pos)
 
         for see_node in self._world.get_nodes_within(pos, see_dist):
             self._can_see.update(see_node.get_entities())
@@ -137,6 +132,9 @@ class Human(Entity):
         self._nearby.discard(self)
 
     def do_something(self):
+        if self._energy < max_energy and self.obelysk_gap() == 0:
+            self.nap()
+            return
         if self._energy <= 0:
             if self.talking_to[0]:
                 self.stop_talking()
@@ -155,8 +153,6 @@ class Human(Entity):
             and not isinstance(self._target.entity, (Obelysk, House))
         ):
             self.clear_target()
-        if self._energy > 0 and not self._the_call:
-            self._target = HumanTarget(self.get_obelysk(), 0)
         if not self._target.entity:
             for e in self._can_see:
                 if (
@@ -169,27 +165,27 @@ class Human(Entity):
                     self._target = HumanTarget(e, 0)
                     self.summon(e)
                     break
-        if self._target.entity:
-            self._movement_ticks += 1
-            if self._movement_ticks >= self._ticks_per_move:
-                self.move_toward(self._target.entity)
-                self._movement_ticks = 0
-            self._target = HumanTarget(self._target.entity, self._target.age + 1)
-        else:
+        if not self._target.entity:
             for e in self._friends:
                 mem = self.remember(e)
                 if self._world.get_time() - mem.get_time() >= want_to_see_ticks:
                     self._target = HumanTarget(e, -9999)
                     break
-        if not self._target.entity:
-            self.walkabout()
+        # With no target, the human heads for its obelisk without storing it as a target,
+        # so the seek step above still runs on the next tick.
+        goal = self._target.entity or self.get_obelysk()
+        self._movement_ticks += 1
+        if self._movement_ticks >= self._ticks_per_move:
+            self.move_toward(goal)
+            self._movement_ticks = 0
+        if self._target.entity:
+            if self.get_pos() == goal.get_pos():
+                self.clear_target()
+            else:
+                self._target = HumanTarget(goal, self._target.age + 1)
 
     def summon(self, other: Self):
         other.set_target(HumanTarget(self, 0))
-
-    def move_rand(self):
-        self._pos[0] += random.randint(-1, 1)
-        self._pos[1] += random.randint(-1, 1)
 
     def move_toward(self, other_entity: Entity):
         pos = other_entity.get_pos()
@@ -209,6 +205,25 @@ class Human(Entity):
         if self._energy >= max_energy:
             self._napping = False
 
+    def obelysk_gap(self) -> int:
+        # Tiles between the human and its obelysk footprint; 0 means standing on it.
+        obelysk = self.get_obelysk()
+        ox, oy = obelysk.get_pos()
+        width, height = obelysk.get_dim()
+        x, y = self._pos
+        dx = max(ox - x, 0, x - (ox + width - 1))
+        dy = max(oy - y, 0, y - (oy + height - 1))
+        return max(dx, dy)
+
+    def near_obelysk(self) -> bool:
+        return self.obelysk_gap() <= near_obelysk_dist
+
+    def _update_devotion(self):
+        if self.near_obelysk():
+            self._devotion = min(max_devotion, self._devotion + devotion_refill)
+        else:
+            self._devotion = max(0, self._devotion - devotion_drain)
+
     def add_memory(self, o: Entity):
         memory = self._memories.get(o)
         if memory:
@@ -219,21 +234,28 @@ class Human(Entity):
     def remember(self, o: Entity) -> Optional[Memory]:
         return self._memories.get(o)
 
-    def set_can_see(self, array):
-        self._can_see = array
-
-    def can_be_friends(self, other: Self) -> bool:
-        return (self.get_personality().lower() == other.get_personality().lower()) and (
-            self.get_race() is other.get_race()
-            or random.randint(1, marry_chance) == marry_chance
-        )
-
     def can_be_spouse(self, other: Self) -> bool:
         return (
             (self._personality == other.get_personality())
             and (self._gender != other.get_gender())
             and (self.get_race() is other.get_race())
         )
+
+    def _gain_relationship(self, other: Self):
+        self.add_memory(other)
+        other.add_memory(self)
+        points = self._relationship.get(other, 0) + points_per_conversation
+        self._relationship[other] = points
+        other._relationship[self] = points
+        if points >= friend_points:
+            self.add_friend(other)
+            other.add_friend(self)
+        if (
+            points >= marry_points
+            and self.get_gender() == marry_gender
+            and self.can_be_spouse(other)
+        ):
+            self.get_married(other)
 
     def add_friend(self, other: Self):
         if other not in self._friends:
@@ -249,6 +271,7 @@ class Human(Entity):
         other.clear_target()
         self.talking_to = [other, talking_to_max]
         other.talking_to = [self, talking_to_max]
+        self._gain_relationship(other)
 
     def stop_talking(self):
         if self.talking_to[0]:
@@ -289,14 +312,11 @@ class Human(Entity):
     def get_energy(self):
         return self._energy
 
+    def get_devotion(self):
+        return self._devotion
+
     def get_napping(self):
         return self._napping
 
     def get_obelysk(self):
         return self.get_race().get_obelysk()
-
-    def walkabout(self):
-        self._target = HumanTarget(self._world.get_random_entity(exclude=self), 0)
-
-    def calling(self):
-        return not self._the_call

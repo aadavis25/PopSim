@@ -2,17 +2,20 @@
 
 
 genders = ["M", "F"]
-personalities = ["A", "a", "B", "b"]
+personalities = ["A", "a", "B", "b", "C", "c", "D", "d"]
 interact_dist = 2
 see_dist = 10
-marry_chance = 20
-friend_chance = 2
+friend_points = 3
+marry_points = 6
+points_per_conversation = 1
 marry_gender = genders[0]
 max_energy = 9000
 want_to_see_ticks = 18000
 interaction_delay = 150
-max_call = 45000
-max_interactions_per_tick = 1
+max_devotion = 45000
+devotion_drain = 1
+devotion_refill = 5
+near_obelysk_dist = 5
 talking_to_max = 9
 
 # system
@@ -24,7 +27,7 @@ TICK_INTERVAL_NS = NANOSECONDS_PER_SECOND / TICKS_PER_SECOND
 house_dim = [4, 4]
 obelysk_dim = [10, 10]
 food_dim = [2, 2]
-human_dim = [2, 2]
+human_dim = [1, 1]
 
 # world
 TITLE = "Grid"
@@ -33,10 +36,6 @@ WINDOW_HEIGHT = 900
 TILE_SIZE = 100
 PEOPLE = 200
 FOOD_NODES = int(WINDOW_WIDTH / 100 * WINDOW_HEIGHT / 100)
-
-
-def len_minus_one(arr):
-    return len(arr) - 1
 
 
 races = (

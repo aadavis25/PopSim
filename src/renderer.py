@@ -24,7 +24,7 @@ class GridRenderer:
         for entity in entities:
             pos = entity.get_pos()
             if isinstance(entity, Human):
-                if entity.calling():
+                if entity.get_devotion() == 0:
                     pg.draw.circle(surface, (255, 255, 0), pos, 3)
                 pg.draw.circle(surface, entity.get_race().get_color(), pos, 2)
             elif isinstance(entity, House):
