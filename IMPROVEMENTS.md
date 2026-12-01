@@ -17,20 +17,14 @@ Findings are ordered by severity. Fixes are the smallest ones I can see. Anythin
 
 | # | Where | Problem | Remaining work |
 |---|---|---|---|
-| B5 | `World` state used by Humans | `_world_dim` and `_entities` remain class attributes. | Move mutable world state to each `World` instance. |
 
 ### 1.2 Read, not reproduced
 
 | # | Where | Problem |
 |---|---|---|
-| R3 | `Human.get_married`, `Human.build_house` | `get_married()` only sets spouse links; `build_house()` has no callers. Marriage currently creates no shared house, and repeated direct calls could create orphans. **Open:** connect marriage to one-time shared-house creation and test world registration. |
 | R4 | Human resource behavior | No resource pickup/deposit logic currently exists in `Human`; the previously reported unconditional pickup is not present. **Deferred** until resource-driven construction is implemented. |
 | R5 | Human resource behavior | No carry/build threshold logic currently exists in `Human`. **Deferred** until resource-driven construction is implemented. |
 | R6 | Human resource behavior | No resource-target selection currently exists in `Human`. **Deferred** until that activity is implemented. |
-| R12 | `world.py:101-109` | `do_tick`→`update` runs `remove` then `append` on every entity every tick, including static ones. For multi-tile entities only the origin square is touched, which works by accident. |
-| R16 | `entity.py`/`house.py` | `House._dim = const.house_dim` aliases a module-level list. Mutating one house's dim changes all. Use tuples. |
-| R17 | `human.py`, `world.py`, `main.py` | Exact `type(x) is …` checks appear 13 times across the three files. Subclasses silently fail every check. Prefer `isinstance`. |
-
 ---
 
 ## 2. Performance
@@ -106,7 +100,7 @@ Run tests with `just test` or `uv run --locked pytest`. Pure-logic tests need no
 | W2 | After construction | `FOOD_NODES` resource nodes plus one obelysk per race are in `get_entities()` |
 | W3 | All entities, across many seeds | footprint fully inside `[0,w) × [0,h)` |
 | W4 | Every race has an obelysk after construction | true |
-| W5 | Two `World`s in one process | independent entity sets and obelysks. **(currently fails, B5)** |
+| W5 | Two `World`s in one process | independent entity sets and obelysks. **(fixed: B5)** |
 | W6 | Non-square world (e.g. 30×50) | indexing and spawning never raise |
 | W7 | World smaller than `obelysk_dim` | clear error, not a bare `randint` `ValueError` |
 
@@ -133,9 +127,7 @@ Run tests with `just test` or `uv run --locked pytest`. Pure-logic tests need no
 |---|---|---|
 | T1 | `tick()` | `get_time()` increases by 1 |
 | T2 | Human moves | removed from the old square, added to the new one |
-| T3 | After `tick()`, a static multi-tile entity | still present on all its squares |
-
-**Human movement**
+| T3 | After `tick()`, a static multi-tile entity | still present on all its squares **(fixed: R12)** |
 
 | ID | Case | Expected |
 |---|---|---|
@@ -151,7 +143,7 @@ Run tests with `just test` or `uv run --locked pytest`. Pure-logic tests need no
 |---|---|---|
 | K6 | Conversation timing | Memory is recorded after the countdown; verify the intended `talking_to_max` boundary and symmetric acquaintance update. **Needs verification.** |
 | K8 | Marriage requires: friends, same personality, same race, different genders, `self` is `marry_gender`, **both** unmarried, roll hit | implementation checks these eligibility rules; full condition-matrix regression coverage remains open. |
-| K10 | Marriage | spouses symmetric; both reference the same house; house is in the world; the previous houses are not left orphaned. **Open (R3; house-building deferred).** |
+| K10 | Marriage | spouses symmetric; both reference the same house; house is in the world; the previous houses are not left orphaned. **(fixed: R3)** |
 | K11 | `want_to_talk` boundary | `interaction_delay` ticks ago is rejected and `+1` accepted. **Delay-boundary test remains unverified.** |
 
 **Call behavior**
@@ -164,8 +156,7 @@ Run tests with `just test` or `uv run --locked pytest`. Pure-logic tests need no
 
 | ID | Case | Expected |
 |---|---|---|
-| H1 | Marriage and house-building | Marriage should create one shared house at the tribe obelisk. **Open (R3):** `build_house()` has no caller. |
-| H2 | Resource pickup | No resource pickup activity is implemented; defer this case until resource activities exist. |
+| H1 | Marriage and house-building | Marriage should create one shared house at the tribe obelisk. **(fixed: R3)** |
 | H3 | Pickup when house is built or absent | No resource pickup activity is implemented; defer this case until resource activities exist. |
 | H4 | Deposit | No resource deposit activity is implemented; defer this case until resource activities exist. |
 | H5 | `HOUSE_BUILT_RESOURCE / RESOURCE_MAX_CARRY` deposits | No resource construction activity is implemented; defer this case until resource activities exist. |
@@ -178,7 +169,7 @@ Run tests with `just test` or `uv run --locked pytest`. Pure-logic tests need no
 |---|---|---|
 | X1 | `Entity` default dim | `[1, 1]` |
 | X2 | `House` pos | copied, not aliased to the obelysk's pos |
-| X3 | Mutating one house's dim | does not affect others. **(currently fails, R16)** |
+| X3 | Mutating one house's dim | does not affect others. **(fixed: R16)** |
 
 
 **Simulation and property tests** (seeded; patch `max_call`, `max_energy`, `talking_to_max` small so every state is reached quickly)
@@ -198,6 +189,6 @@ Run tests with `just test` or `uv run --locked pytest`. Pure-logic tests need no
 ## 6. Suggested order
 
 1. Finish conversation/call behavior (C2), then verify conversation timing and the marriage eligibility matrix (K6/K8).
-2. Move mutable `World` state to each instance (B5), then reassess remaining world findings against the current grid implementation.
+2. Reassess remaining world findings against the current grid implementation (B5 done).
 3. Keep regression tests in `tests/` and add focused coverage for each remaining behavior.
 4. Update documentation and dead-code findings only if they still apply to the current tree.

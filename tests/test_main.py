@@ -169,8 +169,6 @@ def test_game_quit_renders_frames_caps_fps_and_joins_world_thread(monkeypatch):
 
 def test_real_small_world_runs_headless_and_quits(monkeypatch):
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
-    monkeypatch.setattr(World, "_world_dim", [500, 500])
-    monkeypatch.setattr(World, "_entities", set())
     monkeypatch.setattr(world_module.random, "randint", random.Random(4).randint)
     game = main.Game(40, 50, 0)
     threads = track_threads(monkeypatch)

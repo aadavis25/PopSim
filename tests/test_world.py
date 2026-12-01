@@ -25,6 +25,7 @@ def make_world(width=6, height=7):
     world._world_dim = [width, height]
     world._world = [[WorldSquare([x, y]) for x in range(width)] for y in range(height)]
     world._entities = set()
+    world._nodes_within_offsets = {}
     world._time = 0
     world._is_ticking = False
     world._entities_to_add = set()
@@ -44,8 +45,6 @@ def test_constructor_builds_height_rows_and_width_columns_and_registers_populati
     monkeypatch,
 ):
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
-    monkeypatch.setattr(World, "_world_dim", [500, 500])
-    monkeypatch.setattr(World, "_entities", set())
     monkeypatch.setattr(World, "random_pos", lambda self, dim=None: [2, 3])
     added_entities = []
     monkeypatch.setattr(
@@ -64,7 +63,7 @@ def test_constructor_builds_height_rows_and_width_columns_and_registers_populati
     assert world.get_world_dim() == [12, 14]
     assert world.get_time() == 0
     humans = {
-        entity for entity in world.get_entities() if type(entity) is world_module.Human
+        entity for entity in world.get_entities() if isinstance(entity, world_module.Human)
     }
     assert len(humans) == 2
     assert {tuple(human.get_pos()) for human in humans} == {(2, 3)}
@@ -82,8 +81,6 @@ def test_constructor_builds_height_rows_and_width_columns_and_registers_populati
 
 def test_world_creates_race_objects_per_world(monkeypatch):
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
-    monkeypatch.setattr(World, "_world_dim", [500, 500])
-    monkeypatch.setattr(World, "_entities", set())
     monkeypatch.setattr(World, "random_pos", lambda self, dim=None: [2, 3])
     added_entities = []
     monkeypatch.setattr(
@@ -103,8 +100,6 @@ def test_world_creates_race_objects_per_world(monkeypatch):
 def test_world_construction_does_not_create_path_map_cache(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
-    monkeypatch.setattr(World, "_world_dim", [500, 500])
-    monkeypatch.setattr(World, "_entities", set())
     monkeypatch.setattr(World, "random_pos", lambda self, dim=None: [2, 3])
     monkeypatch.setattr(World, "put_entity", lambda self, entity: None)
 

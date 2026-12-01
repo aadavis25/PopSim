@@ -92,7 +92,7 @@ class Human(Entity):
             else:
                 other = random.choice(list(self._nearby))
             if (
-                type(other) is Human
+                isinstance(other, Human)
                 and other is not self
                 and not other.get_napping()
                 and not other.calling()
@@ -100,10 +100,10 @@ class Human(Entity):
                 and self.want_to_talk(other)
             ):
                 self.stop_and_talk(other)
-            if type(other) is Obelysk:
+            if isinstance(other, Obelysk):
                 if other is self._race.get_obelysk():
                     self._the_call = max_call
-            if type(other) is House:
+            if isinstance(other, House):
                 if self._energy <= 0 and self._house and self.am_at_house():
                     self.nap()
 
@@ -115,6 +115,7 @@ class Human(Entity):
             return
         other.set_spouse(self)
         self.set_spouse(other)
+        self.build_house()
 
     def build_house(self):
         house = House(self._race.get_obelysk().get_pos(), self)
@@ -151,7 +152,7 @@ class Human(Entity):
         if (
             self._target.entity
             and self._target.age >= max_target_ticks
-            and type(self._target.entity) not in [Obelysk, House]
+            and not isinstance(self._target.entity, (Obelysk, House))
         ):
             self.clear_target()
         if self._energy > 0 and not self._the_call:
@@ -159,7 +160,7 @@ class Human(Entity):
         if not self._target.entity:
             for e in self._can_see:
                 if (
-                    type(e) is Human
+                    isinstance(e, Human)
                     and not e.get_napping()
                     and e is not self
                     and e not in self._know

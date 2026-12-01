@@ -22,14 +22,8 @@ def get_y(pos):
 
 
 class World:
-    _world_dim = [500, 500]
-    _world = None
-    _entities = set()
-    _nodes_within_offsets = {}
-
     def __init__(self, width, height, people):
-        self._world_dim[0] = width
-        self._world_dim[1] = height
+        self._world_dim = [width, height]
         self._world = [
             [WorldSquare([x, y]) for x in range(self._world_dim[0])]
             for y in range(self._world_dim[1])
@@ -38,6 +32,8 @@ class World:
         self._random_entity_choices = None
         self._is_ticking = False
         self._entities_to_add = set()
+        self._entities = set()
+        self._nodes_within_offsets = {}
         self._races = [Race(name, color) for name, color in races]
 
         for i in range(people):
@@ -98,11 +94,18 @@ class World:
         self.update(old, e)
 
     def update(self, old, thing):
-        if thing in self.get_at(old).get_entities():
-            self.get_at(old).remove(thing)
+        old_x, old_y = get_x(old), get_y(old)
+        width, height = thing.get_dim()
+        for x in range(old_x, old_x + width):
+            for y in range(old_y, old_y + height):
+                square = self.get_at([x, y])
+                if thing in square.get_entities():
+                    square.remove(thing)
         new = thing.get_pos()
-        self.get_at(new).append(thing)
-
+        new_x, new_y = get_x(new), get_y(new)
+        for x in range(new_x, new_x + width):
+            for y in range(new_y, new_y + height):
+                self.get_at([x, y]).append(thing)
     def tick(self):
         self._time += 1
         # pool = ThreadPool(10)
@@ -147,7 +150,7 @@ class World:
         for cell_x in range(x, x + width):
             for cell_y in range(y, y + height):
                 for e in self.get_at([cell_x, cell_y]).get_entities():
-                    if type(e) is not Human:
+                    if not isinstance(e, Human):
                         return False
         return True
 
