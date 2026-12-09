@@ -6,7 +6,7 @@ A fishtank-style population simulation about humans living and interacting in fo
 Game philosophy
 --------------
 
-See [docs/game-philosophy.md](docs/game-philosophy.md) for the game’s design principles, tick and energy model, human decision loop, and current prototype behavior.
+See [docs/game-philosophy.md](docs/game-philosophy.md) for design principles, the tick and energy model, the human decision loop, and current prototype behavior. Humans seek food when hungry, approach available visible people, and wander when they have no active goal.
 
 Setup and run
 -------------

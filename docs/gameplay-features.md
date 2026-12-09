@@ -41,7 +41,7 @@ These are the smallest features that make the existing view usable.
 1. **Tribe filter.** Show one tribe at a time, or dim the others. Uses the four `Race` objects.
 2. **Relationship filter.** Show only married humans, only friends of the selected human, or only humans with no home.
 3. **Event feed.** A scrolling list of tick-stamped events: conversations that completed, friendships formed, marriages, house creation. Events come from the simulation's own state changes, so the feed cannot invent events.
-4. **Idle indicator.** Mark humans with no target for longer than a set number of ticks. This makes the stuck states from `IMPROVEMENTS.md` §2.3 visible without a debugger.
+4. **Idle indicator.** Mark humans with no target for longer than a set number of ticks. This helps distinguish expected resting or conversations from idle wandering that stopped.
 
 ### Tier 4: Scale and presets
 

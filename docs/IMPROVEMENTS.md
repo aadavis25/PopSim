@@ -1,6 +1,6 @@
 # PopSim: Improvements, Test Plan, and Gaps
 
-Current review of remaining findings and test gaps; resolved findings have been removed. Last checked against the merged working tree: 78 tests pass and `ruff check .` is clean. Design intent and current prototype rules are in `game-philosophy.md`; keep it in step with changes here.
+Current review of remaining findings and test gaps; resolved findings have been removed. Last checked against the merged working tree: 80 tests pass and `ruff check .` is clean. Design intent and current prototype rules are in `game-philosophy.md`; keep it in step with changes here.
 
 **Evidence levels**
 - **Reproduced**: verified by running a throwaway script against the code, using a temporary directory where needed to avoid side effects.
@@ -47,7 +47,7 @@ S2 (removing an entity that is not in a square) is not reachable from the simula
 7. **Obelysk rules** (this round):
    - Within `near_obelysk_dist` (5 tiles outside the footprint), conversations cost no energy.
    - Standing on the footprint with energy below maximum rests like sleeping at home (`nap()`).
-   - A Human with no target heads for its obelysk without storing it as a target, so it still looks for people each tick.
+   - An idle human seeks an available visible person; with no such person, it wanders. Exhausted humans still return home or to their obelisk.
    - The call (`max_call`, `calling()`, `_the_call`) is removed. The call-expiry rule and the `calling` marker in the renderer are gone.
    - **Devotion**: a second meter, drains 1 per tick away from the obelysk, refills 5 per tick within range. A zero devotion shows the yellow marker. Nothing else depends on it yet.
 8. **Relationship points** (this round). Friendship and marriage replace the chance rolls. Each conversation start adds 1 point to the pair (`points_per_conversation`). At `friend_points` = 3 the pair are friends, regardless of tribe or personality. At `marry_points` = 6 an eligible pair marries (same as before: opposite genders, same tribe and personality, the initiator is `M`-coded, both unmarried). `can_be_friends()` and `marry_chance` are removed. Each side also records a memory when points are gained, so a friend is never missing a memory (this crashed the friend-revisit step during the first attempt; test added).
@@ -76,7 +76,7 @@ Throwaway script, 60×60, 50 Humans, 20 000 ticks, `max_call`, `max_energy`, and
 | 2 | 65 237 | 10 | 26 | 0 |
 
 - Z1–Z4 hold: no exceptions, square consistency, talk and spouse symmetry, no napping at full energy.
-- **Marriages rose from 0–1 to 10–12 per run.** Humans now gather at their obelisks by default, so they meet more. Check the marriage rules (K8) before treating this as balance.
+- **Marriages rose from 0–1 to 10–12 per run** in the historical obelisk-gathering runs, before idle wandering was added. Check the marriage rules (K8) before treating this as balance.
 - **Personality values raised from 4 to 8** (`const.py`: adds `C`, `c`, `D`, `d`). Matching personality is required for both friendship and marriage, so more values make matches rarer. Six seeds each, 60×60, 50 Humans, 20 000 ticks, stale vision:
 
   | Personalities | Marriages per seed (1–6) | Mean |
@@ -85,7 +85,7 @@ Throwaway script, 60×60, 50 Humans, 20 000 ticks, `max_call`, `max_energy`, and
   | 8 | 7, 11, 9, 12, 8, 12 | 9.8 |
 
   A drop of about 13%, with overlapping ranges. Not a clear effect; more values or a stronger gate would be needed for a large change.
-- Z5 (still for 300 ticks) now mostly counts Humans resting or waiting at their obelisk, which is intended. The count is kept as a signal, not as a failure.
+- Z5 (still for 300 ticks) was measured before idle wandering; stationary-at-obelisk counts from that run are historical, not current idle behavior.
 - Stale-nearby average rose to about 38 (was 28–42 before), and the maximum to 190. Crowds at the obelisks make the nearby list longer.
 
 ### 2.4 Open options
@@ -99,7 +99,7 @@ Throwaway script, 60×60, 50 Humans, 20 000 ticks, `max_call`, `max_energy`, and
 
 - **Make `World` testable** (done). `World` and `Human` take `rng`. `World` defaults to an unseeded `random.Random()`; `Human` defaults to the `random` module.
 - **Determinism** (done). Same seed gives the same run, including across worlds in one process. Tests: `test_same_seed_gives_the_same_humans_after_ticks`, `test_same_seed_builds_the_same_world`.
-- **Dead code** (done). Removed: `len_minus_one`, `Entity.set_nearby`, `Human.set_can_see`, `Human.move_rand`, `Human._inventory`, `Human.walkabout`, `World.get_random_entity` and its cache, `World.get_world_dim`, `World.get_max_dim`, the unused `max_interactions_per_tick` and `friend_chance` constants, the `max_call` constant, and the commented ThreadPool lines. `Entity` no longer imports an unused `Self`.
+- **Dead code** (done). Removed: `len_minus_one`, `Entity.set_nearby`, `Human.set_can_see`, `Human._inventory`, `Human.walkabout`, `World.get_random_entity` and its cache, `World.get_world_dim`, `World.get_max_dim`, the unused `max_interactions_per_tick` and `friend_chance` constants, the `max_call` constant, and the commented ThreadPool lines. `Human.move_randomly` now handles idle movement. `Entity` no longer imports an unused `Self`.
 - **Constants**: still mixed `snake_case` and `UPPER_CASE` in `const.py` (`max_energy` vs `NANOSECONDS_PER_SECOND`). Low priority.
 - **HumanTarget fields**: done. `HumanTarget(entity, age)` is a `NamedTuple` and all call sites use it.
 - **Getters/setters**: still mixed (`get_pos`, `get_target`, `set_target` alongside public `.talking_to`). Pick one. Prefer plain attributes, which is idiomatic Python.
@@ -122,7 +122,7 @@ Throwaway script, 60×60, 50 Humans, 20 000 ticks, `max_call`, `max_energy`, and
 
 ### 5.1 Current state
 
-Tests live in `tests/`: `test_human.py`, `test_main.py`, `test_setup.py`, `test_world.py`. `uv run --locked pytest`: 78 passed. The table below is the plan; entries marked covered have focused regression tests.
+Tests live in `tests/`: `test_human.py`, `test_main.py`, `test_setup.py`, `test_world.py`. `uv run --locked pytest`: 80 passed. The table below is the plan; entries marked covered have focused regression tests.
 
 ### 5.2 Infrastructure
 
@@ -187,7 +187,7 @@ Two tools live in `scripts/`: `sim_invariants.py` runs the Z2–Z5 checks (§5.3
 | M4 | Repeated `move_toward` at the configured cadence | Moves once per `_ticks_per_move` ticks. **Covered.** |
 | M5 | Many steps from random positions | Never leaves the world. **Covered** for Humans by F2. |
 | M6 | Arrival | Standing on the target releases it. **Covered** (F3). |
-| M7 | No target | The Human moves toward its obelysk and does not store it as a target. **Covered.** |
+| M7 | No active target and no eligible visible person | The Human wanders within the world bounds; no target is stored. **Covered.** |
 | V1 | Vision refresh | A stationary Human does not rescan; after it moves it does. **Covered.** |
 
 **Obelysk rules**
@@ -206,6 +206,7 @@ Two tools live in `scripts/`: `sim_invariants.py` runs the Z2–Z5 checks (§5.3
 | K8 | Marriage requires: friends, same personality, same race, different genders, `self` is `marry_gender`, **both** unmarried, roll hit | implementation checks these eligibility rules; full condition-matrix regression coverage remains open. Marriage rate has risen (§2.3), so this matters more. |
 | K10 | Marriage | spouses symmetric; both reference the same house; house is in the world; the previous houses are not left orphaned. **(fixed: R3)** |
 | K11 | `want_to_talk` boundary | `interaction_delay` ticks ago is rejected and `+1` accepted. **Needs verification.** |
+| K12 | Conversation interruption | Both humans retain and resume their pre-conversation targets when the conversation ends. **Covered.** |
 
 **Houses and resources**
 
@@ -230,7 +231,7 @@ Two tools live in `scripts/`: `sim_invariants.py` runs the Z2–Z5 checks (§5.3
 | Z2 | Invariant, every 10 ticks | every human is in exactly the square matching its pos. **Run**: 0 violations. |
 | Z3 | Invariant | `talking_to` and spouse links are symmetric. **Run**: 0 violations. |
 | Z4 | Invariant | no human is `napping` with `energy >= max_energy`. **Run**: 0 violations. |
-| Z5 | Still for 300+ ticks while not napping or talking | **Now a signal, not a failure.** Mostly Humans waiting at their obelysk (§2.3). |
+| Z5 | Still for 300+ ticks while not napping or talking | Remains a signal; idle humans now wander, while resting and active-goal behavior can still be stationary. |
 | Z6 | Determinism | same seed → identical state after N ticks. **Covered** by W9. |
 | Z7 | Benchmark (report only) | Historical baseline: 300×300, 200 Humans, tick median 1.2 ms, p95 2.8 ms (§2.2); not remeasured after the current merge. |
 

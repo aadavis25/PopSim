@@ -23,28 +23,38 @@ class FakeWorld:
     def get_time(self):
         return 100_000
 
+    def get_dim(self):
+        return [100, 100]
 
-def test_do_something_retargets_friend_from_old_memory():
-    human = Human.__new__(Human)
-    friend = Entity([5, 0])
-    human._energy = 1
-    human._food = 1000
-    human._napping = False
-    human._house = None
-    human._target = HumanTarget(None, 0)
-    human._can_see = set()
+
+class LowBoundRng:
+    def randint(self, lower, upper):
+        return lower
+
+
+def test_human_wanders_instead_of_targeting_an_unseen_friend():
+    human = Human(FakeWorld(), [20, 20], "A", race_with_obelysk(pos=(0, 0)))
+    friend = Entity([30, 30])
     human._friends = {friend}
     human._memories = {friend: Memory(friend, 0)}
-    human._world = FakeWorld()
-    human._pos = [0, 0]
-    human._race = race_with_obelysk()
-    human.talking_to = [None, 0]
-    human._ticks_per_move = 2
-    human._movement_ticks = 0
+    human._rng = LowBoundRng()
+    human._movement_ticks = human._ticks_per_move - 1
 
     human.do_something()
 
-    assert human.get_target().entity is friend
+    assert human.get_pos() == [19, 19]
+    assert human.get_target().entity is None
+
+
+def test_human_targets_visible_known_person_before_wandering():
+    human = Human(FakeWorld(), [20, 20], "A", race_with_obelysk(pos=(0, 0)))
+    other = Human(FakeWorld(), [30, 20], "b", race_with_obelysk())
+    human._know.add(other)
+    human._can_see = {other}
+
+    human.do_something()
+
+    assert human.get_target().entity is other
 
 
 def race_with_obelysk(pos=(50, 50)):
@@ -233,6 +243,25 @@ def test_conversation_adds_points_and_friends_at_friend_threshold():
     assert other._relationship[human] == friend_points
     assert human.remember(other) is not None
     assert other.remember(human) is not None
+
+
+def test_conversation_resumes_each_humans_previous_target():
+    world = FakeWorld()
+    human = Human(world, [0, 0], "A", race_with_obelysk())
+    other = Human(world, [1, 0], "b", race_with_obelysk())
+    human_target = HumanTarget(Entity([10, 0]), 12)
+    other_target = HumanTarget(Entity([20, 0]), 7)
+    human.set_target(human_target)
+    other.set_target(other_target)
+    human._nearby = {other}
+
+    human.stop_and_talk(other)
+    human.talking_to[1] = 0
+    human.interact()
+
+    assert human.talking_to == [None, 0]
+    assert human.get_target() is human_target
+    assert other.get_target() is other_target
 
 
 def test_eligible_pair_marries_at_marry_threshold():
@@ -448,13 +477,14 @@ def test_devotion_refills_near_obelysk_and_drains_away():
     assert far.get_devotion() == max_devotion - devotion_drain
 
 
-def test_human_without_target_moves_toward_obelysk_without_storing_it():
-    human = Human(FakeWorld(), [0, 0], "A", race_with_obelysk(pos=(20, 0)))
+def test_human_without_target_wanders_within_world_bounds():
+    human = Human(FakeWorld(), [0, 99], "A", race_with_obelysk(pos=(50, 50)))
+    human._rng = LowBoundRng()
     human._movement_ticks = human._ticks_per_move - 1
 
     human.do_something()
 
-    assert human.get_pos() == [1, 0]
+    assert human.get_pos() == [0, 98]
     assert human.get_target().entity is None
 
 

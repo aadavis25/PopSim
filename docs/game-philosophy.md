@@ -38,7 +38,7 @@ Preserve the human decision loop:
 2. It handles interactions through `interact()`, using nearby entities and the current target.
 3. `do_something()` chooses or advances goals using surroundings and the current target.
 
-Current goals are rigid and simplistic. In priority order, humans rest on the obelisk when energy is below maximum, rest at home when exhausted, seek people, revisit friends, and return to the obelisk. Hungry humans also target visible `FoodNode` entities and move toward them; interacting with one refills the human's food store, and the node remains in the world. Extend this behavior incrementally; do not treat today's priorities as the final AI design.
+Current goals are to rest on the tribe's obelisk when energy is below maximum, return home or to the obelisk when exhausted, seek visible food when hungry, and approach an available visible person. With no goal, a human wanders one bounded random step at its movement cadence. Conversations pause movement and preserve existing targets, which resume afterward unless already reached. Interacting with a `FoodNode` refills food; the node remains in the world.
 
 A goal ends when the human reaches its target. The human releases the target and picks its next goal on the following decision.
 
@@ -50,7 +50,7 @@ Humans have gender and personality, can interact, form relationships, marry, and
 
 Current prototype details:
 
-- Humans are assigned one of two gender values (`M`, `F`) and one of eight personality values (`A`, `a`, `B`, `b`, `C`, `c`, `D`, `d`). The extra values were added to make matching personalities rarer, which lowers the marriage rate.
+- Humans are assigned one of two gender values (`M`, `F`) and one of twelve personality values (`A`, `a`, `B`, `b`, `C`, `c`, `D`, `d`, `E`, `e`, `F`, `f`). 
 - Each conversation that starts between two humans adds one relationship point to the pair. Points are kept on both humans and never decay.
 - At 3 points the pair becomes friends, whatever their tribe or personality.
 - At 6 points the pair may marry. Marriage also requires the initiating human to be `M`-coded, the pair to be opposite genders with the same tribe and personality, and both to be unmarried. A pair that reaches 6 points but is not eligible keeps its points and does not marry.

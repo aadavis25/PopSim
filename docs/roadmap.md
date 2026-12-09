@@ -6,7 +6,7 @@ Each phase builds on the one before it. Within a phase, items are roughly ordere
 
 ## Phase 1: Finish the core loop
 
-Done: the call is removed, touching the obelisk rests the human, conversations near the obelisk are free, and humans with no target head for their obelisk. This closes the homeless-rest question and the idle-human branch. See `docs/game-philosophy.md`.
+Done: the call is removed, touching the obelisk rests the human, and conversations near it are free. Exhausted humans return to their home or obelisk; idle humans seek an available visible person, otherwise wander. See `docs/game-philosophy.md`.
 
 1. **Marriage eligibility and conversation timing.** Verify conversation timing and the marriage eligibility matrix (IMPROVEMENTS K6, K8, K11) with focused tests. Marriages rose to 10–12 per 20 000 ticks after the obelisk change, so the matrix matters more now.
 2. **Devotion meaning (deferred).** Devotion is tracked and drawn, but nothing depends on it. The decision is deferred, as recorded in `docs/game-philosophy.md`.
@@ -46,13 +46,13 @@ The philosophy calls out current social rules as prototype details, not permanen
 
 1. **Relationship points (done).** Friendship and marriage now come from relationship points gained in conversation. Next, decide whether friendship should also depend on tribe or personality. **Ask first.**
 2. **Relax marriage initiation** (**ask first**). Only `M`-coded humans initiate marriage today. Decide whether either gender can propose, and whether the same-tribe and same-personality rules stay.
-3. **Friendship decay.** Memory records only the last interaction tick. Let friendships fade when two humans stop meeting, using the same tick-based timing as `want_to_see_ticks`.
+3. **Friendship decay.** Memory records only the last interaction tick. Let friendships fade when two humans stop meeting, using a tick-based threshold.
 
 ## Phase 6: Richer memory
 
 Memory is a prototype foundation today: one entry per entity, with the last interaction tick.
 
-1. **Memory of places.** Let a human remember where it last saw a friend, a spouse, or its obelisk, and walk there. This gives the existing `want_to_see_ticks` rule a target location.
+1. **Memory of places.** Let a human remember where it last saw a friend, a spouse, or its obelisk, then use that location in later goal selection.
 2. **Capped memory size.** Forget the oldest entries once a human has too many, so memory cost stays bounded as the population grows.
 3. **Shared knowledge.** Let a conversation pass on what one human knows about others. Keep it optional behind a constant, so the baseline can still be measured.
 

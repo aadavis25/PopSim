@@ -18,7 +18,6 @@ from src.const import (
     near_obelysk_dist,
     see_dist,
     talking_to_max,
-    want_to_see_ticks,
     MAX_TARGET_TICKS,
 )
 from src.entity import Entity
@@ -173,30 +172,24 @@ class Human(Entity):
                     isinstance(e, Human)
                     and not e.get_napping()
                     and e is not self
-                    and e not in self._know
+                    and self.want_to_talk(e)
                     and not e.talking_to[0]
                 ):
                     self._target = HumanTarget(e, 0)
                     self.summon(e)
                     break
-        if not self._target.entity:
-            for e in self._friends:
-                mem = self.remember(e)
-                if self._world.get_time() - mem.get_time() >= want_to_see_ticks:
-                    self._target = HumanTarget(e, -9999)
-                    break
-        # With no target, the human heads for its obelisk without storing it as a target,
-        # so the seek step above still runs on the next tick.
-        goal = self._target.entity or self.get_obelysk()
         self._movement_ticks += 1
         if self._movement_ticks >= self._ticks_per_move:
-            self.move_toward(goal)
+            if self._target.entity:
+                self.move_toward(self._target.entity)
+            else:
+                self.move_randomly()
             self._movement_ticks = 0
         if self._target.entity:
-            if self.get_pos() == goal.get_pos():
+            if self.get_pos() == self._target.entity.get_pos():
                 self.clear_target()
             else:
-                self._target = HumanTarget(goal, self._target.age + 1)
+                self._target = HumanTarget(self._target.entity, self._target.age + 1)
 
     def summon(self, other: Self):
         other.set_target(HumanTarget(self, 0))
@@ -210,6 +203,15 @@ class Human(Entity):
             self._pos[0] -= (1 if delta_x > 0 else -1) if delta_x != 0 else 0
         if abs(delta_y) > 0 and ratio < 2:
             self._pos[1] -= (1 if delta_y > 0 else -1) if delta_y != 0 else 0
+        self._food -= 1
+
+    def move_randomly(self):
+        width, height = self._world.get_dim()
+        x, y = self._pos
+        new_x = self._rng.randint(max(0, x - 1), min(width - 1, x + 1))
+        new_y = self._rng.randint(max(0, y - 1), min(height - 1, y + 1))
+        self._pos[0] = new_x
+        self._pos[1] = new_y
         self._food -= 1
 
     def nap(self):
@@ -282,8 +284,6 @@ class Human(Entity):
             other._know.add(self)
 
     def stop_and_talk(self, other: Self):
-        self.clear_target()
-        other.clear_target()
         self.talking_to = [other, talking_to_max]
         other.talking_to = [self, talking_to_max]
         self._gain_relationship(other)

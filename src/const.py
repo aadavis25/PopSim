@@ -2,7 +2,7 @@
 
 
 genders = ["M", "F"]
-personalities = ["A", "a", "B", "b", "C", "c", "D", "d"]
+personalities = ["A", "a", "B", "b", "C", "c", "D", "d", "E", "e", "F", "f"]
 interact_dist = 2
 see_dist = 10
 friend_points = 3
@@ -10,7 +10,6 @@ marry_points = 6
 points_per_conversation = 1
 marry_gender = genders[0]
 max_energy = 9000
-want_to_see_ticks = 18000
 interaction_delay = 150
 max_devotion = 45000
 devotion_drain = 1
