@@ -4,7 +4,7 @@ import random
 from collections import deque
 from typing import Iterator
 
-from src.const import FOOD_NODES, obelysk_dim, personalities, races
+from src.const import FOOD_NODES, HUMAN_DIM, OBELYSK_DIM, PERSONALITIES, RACES
 from src.entity import Entity
 from src.food_node import FoodNode
 from src.human import Human
@@ -22,7 +22,8 @@ def get_y(pos):
 
 
 class World:
-    def __init__(self, width, height, people):
+    def __init__(self, width, height, people, rng: random.Random | None = None):
+        self.rng = rng if rng is not None else random.Random()
         self._world_dim = [width, height]
         self._world = [
             [WorldSquare([x, y]) for x in range(self._world_dim[0])]
@@ -33,23 +34,26 @@ class World:
         self._is_ticking = False
         self._entities_to_add = set()
         self._entities = set()
+        self._entity_order = {}
+        self._ordered_entity_cache = None
         self._nodes_within_offsets = {}
-        self._races = [Race(name, color) for name, color in races]
+        self._races = [Race(name, color) for name, color in RACES]
 
         for i in range(people):
             human = Human(
                 self,
-                self.random_pos(),
-                random.choice(personalities),
-                random.choice(self._races),
+                self.random_pos(HUMAN_DIM),
+                self.rng.choice(PERSONALITIES),
+                self.rng.choice(self._races),
             )
             self.get_at(human.get_pos()).append(human)
+            self._entity_order[human] = len(self._entity_order)
             self._entities.add(human)
         for i in range(FOOD_NODES):
             food_node = FoodNode(self.random_pos())
             self.put_entity(food_node)
         for race in self._races:
-            obelisk = Obelysk(self.random_pos(obelysk_dim), race)
+            obelisk = Obelysk(self.random_pos(OBELYSK_DIM), race)
             race.set_obelysk(obelisk)
             self.put_entity(obelisk)
 
@@ -57,8 +61,8 @@ class World:
         if dim is None:
             dim = [1, 1]
         return [
-            random.randint(0, self._world_dim[0] - dim[0]),
-            random.randint(0, self._world_dim[1] - dim[1]),
+            self.rng.randint(0, self._world_dim[0] - dim[0]),
+            self.rng.randint(0, self._world_dim[1] - dim[1]),
         ]
 
     def valid_pos(self, x, y):
@@ -106,27 +110,29 @@ class World:
         for x in range(new_x, new_x + width):
             for y in range(new_y, new_y + height):
                 self.get_at([x, y]).append(thing)
+
     def tick(self):
         self._time += 1
-        # pool = ThreadPool(10)
-        # pool.map(self.do_tick, self._entities)
-        # Queue additions so placement happens only between tick iterations.
         self._is_ticking = True
         try:
-            for e in self._entities:
-                self.do_tick(e)
+            for entity in self.ordered_entities(self._entities):
+                self.do_tick(entity)
         finally:
             self._is_ticking = False
-            while self._entities_to_add:
-                self.put_entity(self._entities_to_add.pop())
+            additions = self.ordered_entities(self._entities_to_add)
+            self._entities_to_add.clear()
+            for entity in additions:
+                self.put_entity(entity)
 
     def put_entity(self, entity: Entity):
+        self._entity_order.setdefault(entity, len(self._entity_order))
         if self._is_ticking:
             self._entities_to_add.add(entity)
             return
         if entity not in self._entities:
             self._entities.add(entity)
             self._random_entity_choices = None
+            self._ordered_entity_cache = None
         pos = entity.get_pos()
         if not self.nothing_here(entity, entity.get_dim()):
             pos = self.find_first_neighbor(
@@ -160,30 +166,38 @@ class World:
     def get_dim(self):
         return self._world_dim
 
-    def get_max_dim(self):
-        return get_x(self._world_dim) - 1
-
     def get_time(self):
         return self._time
-
-    def get_world_dim(self):
-        return self._world_dim
 
     def get_at(self, pos) -> WorldSquare:
         return self._world[get_y(pos)][get_x(pos)]
 
+    def ordered_entities(self, entities):
+        if entities is self._entities:
+            if self._ordered_entity_cache is None or len(
+                self._ordered_entity_cache
+            ) != len(entities):
+                for entity in entities:
+                    self._entity_order.setdefault(entity, len(self._entity_order))
+                self._ordered_entity_cache = tuple(
+                    sorted(entities, key=self._entity_order.__getitem__)
+                )
+            return self._ordered_entity_cache
+        for entity in entities:
+            self._entity_order.setdefault(entity, len(self._entity_order))
+        return sorted(entities, key=self._entity_order.__getitem__)
+
     def get_random_entity(self, exclude=None):
         choices = getattr(self, "_random_entity_choices", None)
         if choices is None or len(choices) != len(self._entities):
-            choices = tuple(self._entities)
-            self._random_entity_choices = choices
+            choices = tuple(self.ordered_entities(self._entities))
         if exclude is None:
-            return random.choice(choices)
+            return self.rng.choice(choices)
         if len(choices) == 1 and choices[0] is exclude:
             return None
-        entity = random.choice(choices)
+        entity = self.rng.choice(choices)
         while entity is exclude:
-            entity = random.choice(choices)
+            entity = self.rng.choice(choices)
         return entity
 
     def get_nodes_within(self, pos, dist) -> Iterator[WorldSquare]:

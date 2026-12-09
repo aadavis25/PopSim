@@ -1,6 +1,6 @@
 import random
 
-from src.const import interact_dist, see_dist
+from src.const import INTERACT_DIST, SEE_DIST
 from src import world as world_module
 from src.entity import Entity
 from src.race import Race
@@ -22,9 +22,12 @@ class MovingEntity(Entity):
 
 def make_world(width=6, height=7):
     world = World.__new__(World)
+    world.rng = random
     world._world_dim = [width, height]
     world._world = [[WorldSquare([x, y]) for x in range(width)] for y in range(height)]
     world._entities = set()
+    world._entity_order = {}
+    world._ordered_entity_cache = None
     world._nodes_within_offsets = {}
     world._time = 0
     world._is_ticking = False
@@ -52,7 +55,7 @@ def test_constructor_builds_height_rows_and_width_columns_and_registers_populati
     )
     monkeypatch.setattr(
         world_module,
-        "races",
+        "RACES",
         [("Blue", (0, 0, 255)), ("Red", (255, 0, 0))],
     )
 
@@ -60,10 +63,12 @@ def test_constructor_builds_height_rows_and_width_columns_and_registers_populati
 
     assert len(world._world) == 14
     assert all(len(row) == 12 for row in world._world)
-    assert world.get_world_dim() == [12, 14]
+    assert world.get_dim() == [12, 14]
     assert world.get_time() == 0
     humans = {
-        entity for entity in world.get_entities() if isinstance(entity, world_module.Human)
+        entity
+        for entity in world.get_entities()
+        if isinstance(entity, world_module.Human)
     }
     assert len(humans) == 2
     assert {tuple(human.get_pos()) for human in humans} == {(2, 3)}
@@ -86,7 +91,7 @@ def test_world_creates_race_objects_per_world(monkeypatch):
     monkeypatch.setattr(
         World, "put_entity", lambda self, entity: added_entities.append(entity)
     )
-    monkeypatch.setattr(world_module, "races", [("Blue", (0, 0, 255))])
+    monkeypatch.setattr(world_module, "RACES", [("Blue", (0, 0, 255))])
 
     World(12, 14, 0)
     first_race = added_entities.pop().get_race()
@@ -304,8 +309,6 @@ def test_world_dimension_and_entity_accessors():
     world.get_entities().add(entity)
 
     assert world.get_dim() == [6, 7]
-    assert world.get_world_dim() == [6, 7]
-    assert world.get_max_dim() == 5
     assert world.get_random_entity() is entity
 
 
@@ -346,10 +349,10 @@ def test_human_look_around_classifies_visible_and_nearby_footprints():
         )
 
     assert human._can_see == {
-        entity for entity in entities if within_radius(entity, see_dist)
+        entity for entity in entities if within_radius(entity, SEE_DIST)
     }
     assert human._nearby == {
-        entity for entity in entities if within_radius(entity, interact_dist)
+        entity for entity in entities if within_radius(entity, INTERACT_DIST)
     }
 
 
@@ -425,3 +428,74 @@ def test_human_walkabout_does_not_select_itself():
     human.walkabout()
 
     assert human.get_target().entity is other
+
+
+def test_world_rng_seed_reproduces_initial_state_and_ticks(monkeypatch):
+    monkeypatch.setattr(world_module, "FOOD_NODES", 12)
+
+    first = World(100, 100, 8, rng=random.Random(21))
+    second = World(100, 100, 8, rng=random.Random(21))
+
+    def state(world):
+        entities = world.ordered_entities(world.get_entities())
+        entity_ids = {entity: index for index, entity in enumerate(entities)}
+        humans = []
+        obelisks = []
+        food_nodes = []
+        for entity in entities:
+            if isinstance(entity, world_module.Human):
+                target = entity.get_target()
+                humans.append(
+                    (
+                        entity_ids[entity],
+                        tuple(entity.get_pos()),
+                        entity.get_gender(),
+                        entity.get_personality(),
+                        entity.get_energy(),
+                        entity.get_napping(),
+                        entity._food,
+                        entity._the_call,
+                        entity_ids.get(target.entity),
+                        target.age,
+                        entity_ids.get(entity._spouse),
+                        tuple(
+                            entity_ids[related]
+                            for related in world.ordered_entities(entity._friends)
+                        ),
+                        tuple(
+                            entity_ids[related]
+                            for related in world.ordered_entities(entity._know)
+                        ),
+                        tuple(
+                            sorted(
+                                (entity_ids[related], memory.get_time())
+                                for related, memory in entity._memories.items()
+                            )
+                        ),
+                    )
+                )
+            elif isinstance(entity, world_module.Obelysk):
+                obelisks.append((entity.get_race().get_name(), tuple(entity.get_pos())))
+            elif isinstance(entity, world_module.FoodNode):
+                food_nodes.append(tuple(entity.get_pos()))
+        return world.get_time(), tuple(humans), tuple(obelisks), tuple(food_nodes)
+
+    assert state(first) == state(second)
+    for _ in range(5):
+        first.tick()
+        second.tick()
+    assert state(first) == state(second)
+    assert first.get_time() == second.get_time() == 5
+
+
+def test_world_entities_have_footprints_inside_bounds_for_seeded_layouts(
+    monkeypatch,
+):
+    monkeypatch.setattr(world_module, "FOOD_NODES", 0)
+    for seed in range(5):
+        world = World(40, 50, 30, rng=random.Random(seed))
+        for entity in world.get_entities():
+            x, y = entity.get_pos()
+            width, height = entity.get_dim()
+            assert 0 <= x and x + width <= 40
+            assert 0 <= y and y + height <= 50

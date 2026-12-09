@@ -19,7 +19,6 @@ from src.house import House
 from src.obelysk import Obelysk
 from src.race import Race
 from src import world as world_module
-from src.world import World
 
 
 class FakeWorld:
@@ -84,6 +83,46 @@ def test_parse_args_uses_defaults_and_long_height_option():
     )
     args = main.parse_args(["--width", "320", "--height", "240", "--population", "7"])
     assert (args.width, args.height, args.population) == (320, 240, 7)
+
+
+def test_parse_args_accepts_seed_and_zero_headless_ticks():
+    args = main.parse_args(["--seed", "123", "--ticks", "0"])
+
+    assert args.seed == 123
+    assert args.ticks == 0
+
+
+def test_main_runs_requested_ticks_without_opening_pygame(monkeypatch, capsys):
+    monkeypatch.setattr(world_module, "FOOD_NODES", 0)
+    monkeypatch.setattr(
+        main,
+        "Game",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("GUI used")),
+    )
+
+    main.main(
+        [
+            "--width",
+            "40",
+            "--height",
+            "50",
+            "--population",
+            "1",
+            "--seed",
+            "4",
+            "--ticks",
+            "3",
+        ]
+    )
+
+    assert capsys.readouterr().out == "ticks=3 entities=5\n"
+
+
+@pytest.mark.parametrize("argv", [["--ticks", "-1"]])
+def test_parse_args_rejects_negative_headless_ticks(argv):
+    with pytest.raises(SystemExit) as exc:
+        main.parse_args(argv)
+    assert exc.value.code == 2
 
 
 @pytest.mark.parametrize(
@@ -304,3 +343,29 @@ def test_world_loop_does_not_warn_or_wait_at_exact_tick_budget(caplog):
 
     assert waits == []
     assert not caplog.records
+
+
+def test_game_seed_reproduces_gui_world_initial_state(monkeypatch):
+    monkeypatch.setattr(world_module, "FOOD_NODES", 0)
+    first = main.Game(100, 100, 8, seed=21)
+    second = main.Game(100, 100, 8, seed=21)
+
+    def state(game):
+        entities = game.the_world.get_entities()
+        humans = sorted(
+            (
+                tuple(entity.get_pos()),
+                entity.get_gender(),
+                entity.get_personality(),
+            )
+            for entity in entities
+            if isinstance(entity, world_module.Human)
+        )
+        obelisks = sorted(
+            (entity.get_race().get_name(), tuple(entity.get_pos()))
+            for entity in entities
+            if isinstance(entity, world_module.Obelysk)
+        )
+        return humans, obelisks
+
+    assert state(first) == state(second)

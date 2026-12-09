@@ -1,5 +1,6 @@
 import argparse
 import logging
+import random
 import time
 from threading import Event, Lock, Thread
 
@@ -30,6 +31,16 @@ def positive_int(value):
     return result
 
 
+def nonnegative_int(value):
+    try:
+        result = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"{value!r} is not an integer") from error
+    if result < 0:
+        raise argparse.ArgumentTypeError("value must be zero or greater")
+    return result
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(prog="PopSim")
     parser.add_argument(
@@ -41,16 +52,27 @@ def parse_args(argv=None):
     parser.add_argument(
         "-p", "--population", default=PEOPLE, type=positive_int, help="number of people"
     )
+    parser.add_argument(
+        "--seed", type=int, help="random seed for a reproducible simulation"
+    )
+    parser.add_argument(
+        "--ticks",
+        type=nonnegative_int,
+        help="run this many ticks without opening a window",
+    )
     return parser.parse_args(argv)
 
 
 class Game:
-    def __init__(self, width, height, population):
-        self.the_world = World(width, height, population)
+    def __init__(self, width, height, population, seed=None):
+        if seed is None:
+            self.the_world = World(width, height, population)
+        else:
+            self.the_world = World(width, height, population, rng=random.Random(seed))
+        self.renderer = GridRenderer(width, height)
         pg.init()
         pg.display.set_caption(TITLE)
         self.surface = pg.display.set_mode((width, height))
-        self.renderer = GridRenderer(width, height)
         self.clock = pg.time.Clock()
         self.loop = True
         self._world_lock = Lock()
@@ -124,7 +146,15 @@ class Game:
 
 def main(argv=None):
     args = parse_args(argv)
-    Game(args.width, args.height, args.population).main()
+    if args.ticks is not None:
+        world = World(
+            args.width, args.height, args.population, rng=random.Random(args.seed)
+        )
+        for _ in range(args.ticks):
+            world.tick()
+        print(f"ticks={world.get_time()} entities={len(world.get_entities())}")
+        return
+    Game(args.width, args.height, args.population, seed=args.seed).main()
 
 
 if __name__ == "__main__":

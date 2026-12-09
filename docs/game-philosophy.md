@@ -24,7 +24,7 @@ Preserve the human decision loop:
 2. It handles interactions through `interact()`, using nearby entities and the current target.
 3. `do_something()` chooses or advances goals using surroundings and the current target.
 
-Current goals are rigid and simplistic. They include seeking people, responding to the call, seeking a home when energy is depleted and one exists, revisiting friends, and wandering. Extend this behavior incrementally; do not treat today's priorities as the final AI design.
+Current goals are rigid and simplistic. They include seeking people, responding to the call, seeking a home when energy is depleted and one exists, revisiting friends, wandering, and moving toward visible food when hungry. Interacting with a `FoodNode` refills the human's food store; the node remains in the world. Food gathering for house construction is not implemented.
 
 Memory is minimal: a human remembers an entity and the tick of the last interaction. It is a prototype foundation, not a complete account of a human's past.
 

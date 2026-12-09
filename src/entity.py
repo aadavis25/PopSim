@@ -1,5 +1,5 @@
 # entity
-from typing import List, Optional, Self
+from typing import List, Optional
 
 
 class Entity:
@@ -21,9 +21,6 @@ class Entity:
 
     def set_pos(self, pos: List[int]):
         self._pos = pos
-
-    def set_nearby(self, array: List[Self]):
-        self._nearby = array
 
     def get_dim(self):
         return self._dim

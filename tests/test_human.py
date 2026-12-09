@@ -2,8 +2,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.const import marry_chance, max_energy, marry_gender
+from src.const import (
+    INTERACTION_DELAY,
+    MARRY_CHANCE,
+    MARRY_GENDER,
+    MAX_ENERGY,
+    TALKING_TO_MAX,
+)
 from src.entity import Entity
+from src.food_node import FoodNode
 from src.human import Human, HumanTarget
 from src.memory import Memory
 from src.obelysk import Obelysk
@@ -19,6 +26,7 @@ def test_do_something_retargets_friend_from_old_memory(monkeypatch):
     human = Human.__new__(Human)
     friend = Entity([5, 0])
     human._energy = 1
+    human._food = 1000
     human._napping = False
     human._house = None
     human._target = HumanTarget(None, 0)
@@ -162,10 +170,10 @@ def test_home_rest_recovers_and_wakes_at_max_energy(monkeypatch):
     human._target = HumanTarget(None, 0)
     monkeypatch.setattr(human, "am_at_house", lambda: True)
 
-    for _ in range(max_energy // 5):
+    for _ in range(MAX_ENERGY // 5):
         human.tick()
 
-    assert human.get_energy() == max_energy
+    assert human.get_energy() == MAX_ENERGY
     assert not human.get_napping()
 
 
@@ -222,7 +230,7 @@ def test_can_be_friends_uses_value_equality_for_chance(monkeypatch):
 
     human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
     other = Human(FakeWorld(), [1, 0], "a", Race("Red", (255, 0, 0)))
-    monkeypatch.setattr("src.human.random.randint", lambda *_: Chance(marry_chance))
+    monkeypatch.setattr("src.human.random.randint", lambda *_: Chance(MARRY_CHANCE))
 
     assert human.can_be_friends(other)
 
@@ -232,8 +240,8 @@ def test_interact_does_not_marry_an_already_married_target(monkeypatch):
     human = Human(FakeWorld(), [0, 0], "A", race)
     other = Human(FakeWorld(), [1, 0], "A", race)
     other_spouse = Human(FakeWorld(), [2, 0], "B", race)
-    human._gender = marry_gender
-    other._gender = "F" if marry_gender == "M" else "M"
+    human._gender = MARRY_GENDER
+    other._gender = "F" if MARRY_GENDER == "M" else "M"
     human._friends.add(other)
     other._spouse = other_spouse
     human.talking_to = [other, 0]
@@ -262,12 +270,12 @@ def test_get_married_does_not_replace_an_existing_spouse():
 
 def test_nap_clamps_energy_and_wakes_when_recovery_overshoots():
     human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
-    human._energy = max_energy - 3
+    human._energy = MAX_ENERGY - 3
     human._napping = True
 
     human.nap()
 
-    assert human.get_energy() == max_energy
+    assert human.get_energy() == MAX_ENERGY
     assert not human.get_napping()
 
 
@@ -326,3 +334,154 @@ def test_stop_talking_is_safe_after_partner_has_been_cleared():
 
     assert human.talking_to == [None, 0]
     assert partner.talking_to == [None, 0]
+
+
+def test_call_expiring_during_conversation_interrupts_and_targets_obelisk():
+    race = Race("Blue", (0, 0, 255))
+    obelisk = Obelysk([10, 0], race)
+    race.set_obelysk(obelisk)
+    human = Human(FakeWorld(), [0, 0], "A", race)
+    partner = Human(FakeWorld(), [1, 0], "A", race)
+    human.talking_to = [partner, 3]
+    partner.talking_to = [human, 3]
+    human._the_call = 0
+
+    human.do_something()
+
+    assert human.talking_to == [None, 0]
+    assert partner.talking_to == [None, 0]
+    assert human.get_target().entity is obelisk
+
+
+def test_conversation_memory_and_acquaintance_follow_full_countdown():
+    world = FakeWorld()
+    race = Race("Blue", (0, 0, 255))
+    human = Human(world, [0, 0], "A", race)
+    partner = Human(world, [1, 0], "A", race)
+    human._gender = "F"
+    human._nearby = {partner}
+    human.talking_to = [partner, TALKING_TO_MAX]
+    partner.talking_to = [human, TALKING_TO_MAX]
+
+    for _ in range(TALKING_TO_MAX):
+        human.interact()
+    assert human.talking_to == [partner, 0]
+    assert human.remember(partner) is None
+    assert partner not in human._know
+
+    human.interact()
+
+    assert human.remember(partner).get_time() == world.get_time()
+    assert partner in human._know
+    assert human in partner._know
+    assert human.talking_to == [None, 0]
+    assert partner.talking_to == [None, 0]
+
+
+def test_want_to_talk_uses_strict_interaction_delay_boundary():
+    world = FakeWorld()
+    human = Human(world, [0, 0], "A", Race("Blue", (0, 0, 255)))
+    partner = Human(world, [1, 0], "A", Race("Blue", (0, 0, 255)))
+    world.get_time = lambda: 1000
+    human._memories[partner] = Memory(partner, 1000 - INTERACTION_DELAY)
+
+    assert not human.want_to_talk(partner)
+
+    human._memories[partner].set_time(999 - INTERACTION_DELAY)
+    assert human.want_to_talk(partner)
+
+
+@pytest.mark.parametrize(
+    "ineligible",
+    [
+        None,
+        "not_friends",
+        "personality",
+        "race",
+        "gender",
+        "initiator_gender",
+        "already_married_self",
+        "already_married_target",
+        "failed_roll",
+    ],
+)
+def test_marriage_eligibility_requires_every_condition(monkeypatch, ineligible):
+    race = Race("Blue", (0, 0, 255))
+    other_race = Race("Red", (255, 0, 0))
+    obelisk = Obelysk([2, 2], race)
+    race.set_obelysk(obelisk)
+    other_race.set_obelysk(Obelysk([8, 8], other_race))
+    world = FakeWorld()
+    houses = []
+    world.put_entity = houses.append
+    human = Human(world, [0, 0], "A", race)
+    partner = Human(
+        world,
+        [1, 0],
+        "B" if ineligible == "personality" else "A",
+        other_race if ineligible == "race" else race,
+    )
+    human._gender = "F" if ineligible == "initiator_gender" else MARRY_GENDER
+    partner._gender = (
+        MARRY_GENDER
+        if ineligible == "gender"
+        else ("F" if MARRY_GENDER == "M" else "M")
+    )
+    if ineligible != "not_friends":
+        human._friends.add(partner)
+    if ineligible == "already_married_self":
+        human._spouse = Human(world, [4, 4], "B", race)
+    if ineligible == "already_married_target":
+        partner._spouse = Human(world, [5, 5], "B", race)
+    human._nearby = {partner}
+    human.talking_to = [partner, 0]
+    partner.talking_to = [human, 0]
+    monkeypatch.setattr(human, "can_be_friends", lambda _: False)
+    monkeypatch.setattr(
+        "src.human.random.randint",
+        lambda *_: 1 if ineligible == "failed_roll" else MARRY_CHANCE,
+    )
+
+    human.interact()
+
+    assert (human._spouse is partner) is (ineligible is None)
+    assert (len(houses) == 1) is (ineligible is None)
+
+
+def test_hungry_human_moves_toward_visible_food_node():
+    human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
+    food = FoodNode([4, 0])
+    human._food = 100
+    human._can_see = {food}
+
+    human.do_something()
+    human.do_something()
+
+    assert human.get_pos() == [1, 0]
+    assert human.get_target().entity is food
+
+
+def test_food_seeking_only_starts_when_human_is_hungry(monkeypatch):
+    human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
+    human._food = 101
+    human._can_see = {FoodNode([4, 0])}
+    walkabout = []
+    monkeypatch.setattr(human, "walkabout", lambda: walkabout.append(True))
+
+    human.do_something()
+
+    assert human.get_target().entity is None
+    assert walkabout == [True]
+
+
+def test_interacting_with_food_node_refills_food_and_clears_target():
+    human = Human(FakeWorld(), [0, 0], "A", Race("Blue", (0, 0, 255)))
+    food = FoodNode([1, 0])
+    human._food = 50
+    human._nearby = {food}
+    human.set_target(HumanTarget(food, 0))
+
+    human.interact()
+
+    assert human._food == 1000
+    assert human.get_target().entity is None

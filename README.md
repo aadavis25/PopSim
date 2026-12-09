@@ -13,6 +13,15 @@ Setup and run
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [just](https://github.com/casey/just#installation), then run `just setup` from the project root. Launch with `just run`; pass application arguments after the recipe, quoting options that begin with `-`, for example `just run '--width' 80`.
 
+Python 3.11 or newer is required.
+
+Pass `--seed` to reproduce a run. `--ticks` runs a fixed number of simulation ticks without opening a window and prints the final tick and entity counts:
+
+```sh
+just run '--seed' 123
+just run '--seed' 123 '--ticks' 1000
+```
+
 Recipes:
 
 - `just setup`: sync dependencies from `uv.lock`

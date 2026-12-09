@@ -3,20 +3,22 @@ import random
 from typing import List, NamedTuple, Optional, Self
 
 from src.const import (
-    genders,
-    human_dim,
-    interaction_delay,
-    interact_dist,
-    marry_chance,
-    marry_gender,
-    max_call,
-    max_energy,
-    see_dist,
-    talking_to_max,
-    want_to_see_ticks,
-    max_target_ticks,
+    GENDERS,
+    HUMAN_DIM,
+    INTERACTION_DELAY,
+    INTERACT_DIST,
+    MARRY_CHANCE,
+    MARRY_GENDER,
+    MAX_CALL,
+    MAX_ENERGY,
+    MAX_INTERACTIONS_PER_TICK,
+    MAX_TARGET_TICKS,
+    SEE_DIST,
+    TALKING_TO_MAX,
+    WANT_TO_SEE_TICKS,
 )
 from src.entity import Entity
+from src.food_node import FoodNode
 from src.house import House
 from src.memory import Memory
 from src.obelysk import Obelysk
@@ -30,9 +32,10 @@ class HumanTarget(NamedTuple):
 
 class Human(Entity):
     def __init__(self, world, pos: List[int], personality: str, race: Race):
-        super().__init__(pos, human_dim)
+        super().__init__(pos, HUMAN_DIM)
         self._world = world
-        self._gender = random.choice(genders)
+        self._rng = getattr(world, "rng", random)
+        self._gender = self._rng.choice(GENDERS)
         self._personality = personality
         self._friends = set()
         self._know = set()
@@ -44,12 +47,13 @@ class Human(Entity):
         self._house = None
         self.clear_target()
         self._memories = {}
-        self._the_call = max_call
+        self._the_call = MAX_CALL
         self._inventory = []
         self.talking_to = [None, 0]
-        self.max_interactions_per_tick = 1
+        self.max_interactions_per_tick = MAX_INTERACTIONS_PER_TICK
         self._ticks_per_move = 2
         self._movement_ticks = 0
+        self._food = 1000
 
     def tick(self):
         self.look_around()
@@ -63,7 +67,8 @@ class Human(Entity):
             if self.talking_to[0]:
                 self.stop_talking()
             return
-        for i in range(0, min(self.max_interactions_per_tick, len(self._nearby))):
+        nearby = self._ordered(self._nearby)
+        for i in range(0, min(self.max_interactions_per_tick, len(nearby))):
             if self._napping:
                 return
             if self.talking_to[0]:
@@ -82,15 +87,15 @@ class Human(Entity):
                         if (
                             other in self._friends
                             and self.can_be_spouse(other)
-                            and self.get_gender() == marry_gender
-                            and random.randint(1, marry_chance) == marry_chance
+                            and self.get_gender() == MARRY_GENDER
+                            and self._rng.randint(1, MARRY_CHANCE) == MARRY_CHANCE
                         ):
                             self.get_married(other)
             if self._target.entity in self._nearby:
                 other = self._target.entity
                 self.clear_target()
             else:
-                other = random.choice(list(self._nearby))
+                other = self._rng.choice(nearby)
             if (
                 isinstance(other, Human)
                 and other is not self
@@ -102,10 +107,13 @@ class Human(Entity):
                 self.stop_and_talk(other)
             if isinstance(other, Obelysk):
                 if other is self._race.get_obelysk():
-                    self._the_call = max_call
+                    self._the_call = MAX_CALL
             if isinstance(other, House):
                 if self._energy <= 0 and self._house and self.am_at_house():
                     self.nap()
+            if isinstance(other, FoodNode):
+                self._food = 1000
+                self.clear_target()
 
     def clear_target(self):
         self._target = HumanTarget(None, 0)
@@ -129,10 +137,10 @@ class Human(Entity):
         self._nearby.clear()
         pos = self.get_pos()
 
-        for see_node in self._world.get_nodes_within(pos, see_dist):
+        for see_node in self._world.get_nodes_within(pos, SEE_DIST):
             self._can_see.update(see_node.get_entities())
         self._can_see.discard(self)
-        for nearby_node in self._world.get_nodes_within(pos, interact_dist):
+        for nearby_node in self._world.get_nodes_within(pos, INTERACT_DIST):
             self._nearby.update(nearby_node.get_entities())
         self._nearby.discard(self)
 
@@ -147,18 +155,26 @@ class Human(Entity):
         elif self._napping and self._house and self.am_at_house():
             self.nap()
             return
+        elif self._energy > 0 and not self._the_call:
+            if self.talking_to[0]:
+                self.stop_talking()
+            self._target = HumanTarget(self.get_obelysk(), 0)
+        elif self.am_hungry():
+            if not isinstance(self._target.entity, FoodNode):
+                for node in self._ordered(self._can_see):
+                    if isinstance(node, FoodNode):
+                        self._target = HumanTarget(node, 0)
+                        break
         if self.talking_to[0]:
             return
         if (
             self._target.entity
-            and self._target.age >= max_target_ticks
+            and self._target.age >= MAX_TARGET_TICKS
             and not isinstance(self._target.entity, (Obelysk, House))
         ):
             self.clear_target()
-        if self._energy > 0 and not self._the_call:
-            self._target = HumanTarget(self.get_obelysk(), 0)
         if not self._target.entity:
-            for e in self._can_see:
+            for e in self._ordered(self._can_see):
                 if (
                     isinstance(e, Human)
                     and not e.get_napping()
@@ -176,9 +192,9 @@ class Human(Entity):
                 self._movement_ticks = 0
             self._target = HumanTarget(self._target.entity, self._target.age + 1)
         else:
-            for e in self._friends:
+            for e in self._ordered(self._friends):
                 mem = self.remember(e)
-                if self._world.get_time() - mem.get_time() >= want_to_see_ticks:
+                if self._world.get_time() - mem.get_time() >= WANT_TO_SEE_TICKS:
                     self._target = HumanTarget(e, -9999)
                     break
         if not self._target.entity:
@@ -188,8 +204,8 @@ class Human(Entity):
         other.set_target(HumanTarget(self, 0))
 
     def move_rand(self):
-        self._pos[0] += random.randint(-1, 1)
-        self._pos[1] += random.randint(-1, 1)
+        self._pos[0] += self._rng.randint(-1, 1)
+        self._pos[1] += self._rng.randint(-1, 1)
 
     def move_toward(self, other_entity: Entity):
         pos = other_entity.get_pos()
@@ -200,13 +216,14 @@ class Human(Entity):
             self._pos[0] -= (1 if delta_x > 0 else -1) if delta_x != 0 else 0
         if abs(delta_y) > 0 and ratio < 2:
             self._pos[1] -= (1 if delta_y > 0 else -1) if delta_y != 0 else 0
+        self._food -= 1
 
     def nap(self):
         self.stop_talking()
         self.clear_target()
         self._napping = True
-        self._energy = min(max_energy, self._energy + 5)
-        if self._energy >= max_energy:
+        self._energy = min(MAX_ENERGY, self._energy + 5)
+        if self._energy >= MAX_ENERGY:
             self._napping = False
 
     def add_memory(self, o: Entity):
@@ -219,13 +236,10 @@ class Human(Entity):
     def remember(self, o: Entity) -> Optional[Memory]:
         return self._memories.get(o)
 
-    def set_can_see(self, array):
-        self._can_see = array
-
     def can_be_friends(self, other: Self) -> bool:
         return (self.get_personality().lower() == other.get_personality().lower()) and (
             self.get_race() is other.get_race()
-            or random.randint(1, marry_chance) == marry_chance
+            or self._rng.randint(1, MARRY_CHANCE) == MARRY_CHANCE
         )
 
     def can_be_spouse(self, other: Self) -> bool:
@@ -247,8 +261,8 @@ class Human(Entity):
     def stop_and_talk(self, other: Self):
         self.clear_target()
         other.clear_target()
-        self.talking_to = [other, talking_to_max]
-        other.talking_to = [self, talking_to_max]
+        self.talking_to = [other, TALKING_TO_MAX]
+        other.talking_to = [self, TALKING_TO_MAX]
 
     def stop_talking(self):
         if self.talking_to[0]:
@@ -258,7 +272,7 @@ class Human(Entity):
     def want_to_talk(self, other: Self) -> bool:
         memory = self.remember(other)
         return (
-            not memory or self._world.get_time() - memory.get_time() > interaction_delay
+            not memory or self._world.get_time() - memory.get_time() > INTERACTION_DELAY
         )
 
     def am_at_house(self) -> bool:
@@ -267,6 +281,9 @@ class Human(Entity):
         elif self._house in self._world.get_at(self.get_pos()).get_entities():
             return True
         return False
+
+    def am_hungry(self) -> bool:
+        return self._food <= 100
 
     def set_spouse(self, other: Self):
         self._spouse = other
@@ -294,6 +311,11 @@ class Human(Entity):
 
     def get_obelysk(self):
         return self.get_race().get_obelysk()
+
+    def _ordered(self, entities):
+        if self._world is not None and hasattr(self._world, "ordered_entities"):
+            return self._world.ordered_entities(entities)
+        return tuple(entities)
 
     def walkabout(self):
         self._target = HumanTarget(self._world.get_random_entity(exclude=self), 0)

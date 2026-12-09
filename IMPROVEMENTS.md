@@ -1,6 +1,6 @@
 # PopSim: Improvements, Test Plan, and Gaps
 
-Current review of remaining findings and test gaps; resolved findings have been removed.
+Updated review of remaining findings and test gaps; completed findings are marked below.
 
 **Evidence levels**
 - **Reproduced**: verified by running a throwaway script against the code, using a temporary directory where needed to avoid side effects.
@@ -22,49 +22,40 @@ Findings are ordered by severity. Fixes are the smallest ones I can see. Anythin
 
 | # | Where | Problem |
 |---|---|---|
-| R4 | Human resource behavior | No resource pickup/deposit logic currently exists in `Human`; the previously reported unconditional pickup is not present. **Deferred** until resource-driven construction is implemented. |
-| R5 | Human resource behavior | No carry/build threshold logic currently exists in `Human`. **Deferred** until resource-driven construction is implemented. |
-| R6 | Human resource behavior | No resource-target selection currently exists in `Human`. **Deferred** until that activity is implemented. |
+| R4 | Human resource behavior | Interacting with a `FoodNode` refills a human's food store. House-construction resource pickup/deposit logic is not implemented. **Deferred.** |
+| R5 | Human resource behavior | No carry/build threshold logic for house construction exists. **Deferred.** |
+| R6 | Human resource behavior | Hungry humans target and move toward a visible `FoodNode`; regression tests cover hunger gating, movement, and refilling on interaction. |
 ---
 
 ## 2. Performance
 
-Measured: 300×300 world, 200 humans, from-scratch build, 150 ticks.
+Measured on Python 3.14.10: 300×300 world, 200 humans, default food-node count.
 
 | Metric | Result |
 |---|---|
-| World build (no cache) | 9.6 s |
-| Tick median / p95 | 6.3 ms / 8.5 ms (budget at 60 Hz: 16.7 ms) |
-| Peak RSS | about 0.62 GB |
+| World build | 0.240 s; 33.7 MiB Python heap peak under `tracemalloc` |
+| Tick median / p95 | 16.4 ms / 23.8 ms (150 warm-up ticks, 150 measured; 16.7 ms budget) |
 
-- Memory and build time scale with W×H: 900×900 is 9× the squares. Linear extrapolation gives about 5.6 GB and about 90 s [inferred]. Every `WorldSquare` stores three collections (about 8 neighbors, about 13 interact squares, about 317 see squares).
+- A `WorldSquare` stores its position and entity set; visibility/interact neighborhoods are calculated when requested, not stored per square. The earlier three-collection and 5.6 GB extrapolation is stale.
 
-Optional (**ask first**, it changes the world representation):
-- Current grid storage is still a dense two-dimensional list; replacing it with `dict[(x, y)] → set[Entity]` remains an optional redesign if profiling justifies it.
+Grid representation investigated; no redesign made. The current measurement does not justify changing the dense grid. A larger-world profile is still needed before drawing a 900×900 memory conclusion.
 
 ---
 
 ## 3. Structure and maintainability
 
-- **Make `World` testable**: accept an `rng: random.Random` rather than calling module-level `random`. Seedable runs also allow determinism tests and a `--seed` flag.
-- **Remove dead code** (each name has no callers except its own definition):
-  - `len_minus_one`, `get_all_nodes_within` (`const.py`)
-  - `get_max_dim`, `get_world_dim` (`world.py`)
-  - `Entity.set_nearby`, `Human.set_can_see`
-  - unused constants `max_interactions_per_tick`, `max_hunger`
-  - commented blocks in `human.py` (timing, hunger, friend-summon) and `world.py:64, 103-104`
-- **Constants**: mixed `snake_case` and `UPPER_CASE` in `const.py`. Typo "rezourses". `FOOD_NODES` now builds `ResourceNode`s.
-- **HumanTarget fields:** Human targets use `HumanTarget(entity, age)` instead of positional target indexes. Use the named fields, not array indexing, when changing Human target behavior.
-- **Getters/setters**: some fields are public (`House.resource`, `.built`, `.items`), others use `get_*`. Pick one. Prefer plain attributes, which is idiomatic Python.
+- **Seeded world and headless runs:** `World` accepts a `random.Random`; `--seed` seeds both GUI and headless runs, and `--ticks N` runs without a window. Same-seed state regression coverage now includes several ticks.
+- **Dead code:** removed `len_minus_one`, `get_max_dim`, `get_world_dim`, `Entity.set_nearby`, `Human.set_can_see`, the unused friendship-chance constant, and obsolete commented thread-pool code. `get_all_nodes_within` and `max_hunger` were not present in the current tree.
+- **Constants:** simulation constants now use `UPPER_CASE`. The spelling `rezourses` was not present. `FOOD_NODES` creates `FoodNode`s, not `ResourceNode`s.
+- **HumanTarget fields:** already use named fields (`entity`, `age`); no change needed.
+- **Getters/setters:** the noted `House.resource` and `House.built` fields do not exist in the current tree; `House.items` is public. Existing entity accessors are used throughout the current API, so a broad conversion to public attributes remains outside these focused fixes.
 
 ---
 
 ## 4. Repository hygiene and docs
 
-- `requirements.txt` is unpinned. The venv has `pygame 2.6.0` and `scipy 1.14.1`. `typing.Self` requires Python ≥ 3.11 (`.python-version` is 3.12.2); document it. `.python-version` is untracked.
-- `setup.sh` is fine. It does not install test or dev tools.
-- No CI.
-- No `--seed`, no headless run mode, no way to run N ticks without opening a window.
+The project pins dependencies in `uv.lock`; `pyproject.toml` declares Python `>=3.11`, now documented in the README. No `requirements.txt` is present in the repository. Dev tools are declared in the `dev` dependency group. No CI workflow is configured.
+- `--seed` and `--ticks` are implemented and documented. Zero ticks is accepted and still constructs the world.
 
 ---
 
@@ -98,7 +89,7 @@ Run tests with `just test` or `uv run --locked pytest`. Pure-logic tests need no
 |---|---|---|
 | W1 | `World(w, h, n)` | `get_dim() == [w, h]`; `n` humans |
 | W2 | After construction | `FOOD_NODES` resource nodes plus one obelysk per race are in `get_entities()` |
-| W3 | All entities, across many seeds | footprint fully inside `[0,w) × [0,h)` |
+| W3 | All entities, across many seeds | footprint fully inside `[0,w) × [0,h)`. **(fixed and regression tested)** |
 | W4 | Every race has an obelysk after construction | true |
 | W5 | Two `World`s in one process | independent entity sets and obelysks. **(fixed: B5)** |
 | W6 | Non-square world (e.g. 30×50) | indexing and spawning never raise |
@@ -141,27 +132,27 @@ Run tests with `just test` or `uv run --locked pytest`. Pure-logic tests need no
 
 | ID | Case | Expected |
 |---|---|---|
-| K6 | Conversation timing | Memory is recorded after the countdown; verify the intended `talking_to_max` boundary and symmetric acquaintance update. **Needs verification.** |
-| K8 | Marriage requires: friends, same personality, same race, different genders, `self` is `marry_gender`, **both** unmarried, roll hit | implementation checks these eligibility rules; full condition-matrix regression coverage remains open. |
+| K6 | Conversation timing | Memory and mutual acquaintance are recorded only after the countdown reaches zero and the next interaction tick runs. **(verified)** |
+| K8 | Marriage eligibility | Friends, same personality and tribe, different genders, initiating gender, both unmarried, and successful roll are each covered by a condition-matrix regression test. **(verified)** |
 | K10 | Marriage | spouses symmetric; both reference the same house; house is in the world; the previous houses are not left orphaned. **(fixed: R3)** |
-| K11 | `want_to_talk` boundary | `interaction_delay` ticks ago is rejected and `+1` accepted. **Delay-boundary test remains unverified.** |
+| K11 | `want_to_talk` boundary | `interaction_delay` ticks ago is rejected and `+1` accepted. **(verified)** |
 
 **Call behavior**
 
 | ID | Case | Expected |
 |---|---|---|
-| C2 | At call 0 during a conversation | A call-expired human should stop talking and target its own obelisk. **Open:** `do_something()` returns while talking and does not interrupt the conversation. |
+| C2 | At call 0 during a conversation | Conversation stops symmetrically and the human targets its own obelisk. **(fixed and tested)** |
 
 **Houses and resources**
 
 | ID | Case | Expected |
 |---|---|---|
 | H1 | Marriage and house-building | Marriage should create one shared house at the tribe obelisk. **(fixed: R3)** |
-| H3 | Pickup when house is built or absent | No resource pickup activity is implemented; defer this case until resource activities exist. |
-| H4 | Deposit | No resource deposit activity is implemented; defer this case until resource activities exist. |
-| H5 | `HOUSE_BUILT_RESOURCE / RESOURCE_MAX_CARRY` deposits | No resource construction activity is implemented; defer this case until resource activities exist. |
-| H6 | Carry overshoot | No resource construction activity is implemented; defer this case until resource activities exist. |
-| H7 | Several resource nodes visible | No resource target selection is implemented; defer this case until that activity exists. |
+| H3 | Construction resource pickup when house is built or absent | No pickup/deposit activity for house construction is implemented; food refills are separate. **Deferred.** |
+| H4 | Deposit | No resource deposit activity is implemented; deferred with resource-driven construction. |
+| H5 | `HOUSE_BUILT_RESOURCE / RESOURCE_MAX_CARRY` deposits | No resource construction activity is implemented; deferred. |
+| H6 | Carry overshoot | No resource construction activity is implemented; deferred. |
+| H7 | Visible food target and interaction | A hungry human selects and moves toward a visible `FoodNode`; interacting restores food to 1000. **Tested.** |
 
 **Entities and constants**
 
@@ -172,23 +163,22 @@ Run tests with `just test` or `uv run --locked pytest`. Pure-logic tests need no
 | X3 | Mutating one house's dim | does not affect others. **(fixed: R16)** |
 
 
-**Simulation and property tests** (seeded; patch `max_call`, `max_energy`, `talking_to_max` small so every state is reached quickly)
+**Simulation and property tests** (seeded; patch `MAX_CALL`, `MAX_ENERGY`, `TALKING_TO_MAX` small so every state is reached quickly)
 
 | ID | Case | Expected |
 |---|---|---|
 | Z1 | 60×60 world, 50 humans, 20 000 ticks | no exception |
 | Z2 | Invariant, checked every N ticks | every human is in bounds and in exactly the square matching its pos |
 | Z3 | Invariant | `_talking_to` and spouse links are symmetric |
-| Z4 | Invariant | no human is `napping` with `energy >= max_energy` |
+| Z4 | Invariant | no human is `napping` with `energy >= MAX_ENERGY` |
 | Z5 | Progress | over a window, no human is stuck napping or targeting the same tile without moving |
-| Z6 | Determinism | same seed → identical state hash after N ticks (needs the `rng` seam) |
-| Z7 | Benchmark (report only, not a pass/fail gate) | tick time at 300×300/200 humans vs the 16.7 ms budget |
+| Z6 | Determinism | same seed → identical state after N ticks. **(covered by a five-tick regression; extend duration/state coverage)** |
+| Z7 | Benchmark (report only, not a pass/fail gate) | tick time at 300×300/200 humans vs the 16.7 ms budget. **(measured; over budget)** |
 
 ---
 
 ## 6. Suggested order
 
-1. Finish conversation/call behavior (C2), then verify conversation timing and the marriage eligibility matrix (K6/K8).
-2. Reassess remaining world findings against the current grid implementation (B5 done).
-3. Keep regression tests in `tests/` and add focused coverage for each remaining behavior.
-4. Update documentation and dead-code findings only if they still apply to the current tree.
+1. Expand long-run invariant/progress tests (Z1–Z5); the short determinism regression is in place, but should cover more state and ticks (Z6).
+2. Retain resource pickup/deposit/build behavior as deferred.
+3. Re-profile tick performance; median is near budget, but p95 remains over it.
