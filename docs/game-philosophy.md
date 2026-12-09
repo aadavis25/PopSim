@@ -2,9 +2,9 @@
 
 ## Core experience
 
-PopSim is a fishtank-style simulation about humans living and interacting in four tribes. The focus is observing population behavior: humans encounter one another, form relationships, respond to their surroundings, and stay close to their tribe.
+PopSim is a fishtank-style simulation about humans living and interacting in four tribes. The focus is observing population behavior: humans encounter one another, form relationships, respond to their surroundings, and stay close to their tribe. Think Dwarf Fortress but less input.
 
-The code currently represents tribes as `Race` objects named Blue, Red, Yellow, and Pearl. Each tribe has its own obelisk. Obelisks are the tribe's gathering point: a human with nothing else to do heads for its own obelisk, and time spent near it is restorative.
+The code currently represents tribes as `Race` objects named Blue, Red, Yellow, and Pearl. Each tribe has its own obelisk, placed in a corner of the world 10 pixels from the nearest edges. Obelisks are the tribe's gathering point: a human with nothing else to do heads for its own obelisk, and time spent near it is restorative.
 
 ## Time and energy
 
@@ -40,6 +40,8 @@ Preserve the human decision loop:
 
 Current goals are to rest on the tribe's obelisk when energy is below maximum, return home or to the obelisk when exhausted, seek visible food when hungry, and approach an available visible person. With no goal, a human wanders one bounded random step at its movement cadence. Conversations pause movement and preserve existing targets, which resume afterward unless already reached. Interacting with a `FoodNode` refills food; the node remains in the world.
 
+Humans stack: any number can share a cell. Every other entity blocks movement, except a human's own obelisk and the entity it is currently targeting. A blocked step falls back to a sidestep; a human with no free option stays put for that move. A human already inside an obstacle (for example, spawned under one) can still move, so it is not trapped.
+
 A goal ends when the human reaches its target. The human releases the target and picks its next goal on the following decision.
 
 Memory is minimal: a human remembers an entity and the tick of the last interaction. It is a prototype foundation, not a complete account of a human's past.
@@ -50,11 +52,11 @@ Humans have gender and personality, can interact, form relationships, marry, and
 
 Current prototype details:
 
-- Humans are assigned one of two gender values (`M`, `F`) and one of twelve personality values (`A`, `a`, `B`, `b`, `C`, `c`, `D`, `d`, `E`, `e`, `F`, `f`). 
+- Humans are assigned one of two gender values (`M`, `F`) and one of twelve personality values (`A`, `a`, `B`, `b`, `C`, `c`, `D`, `d`, `E`, `e`, `F`, `f`).
 - Each conversation that starts between two humans adds one relationship point to the pair. Points are kept on both humans and never decay.
 - At 3 points the pair becomes friends, whatever their tribe or personality.
 - At 6 points the pair may marry. Marriage also requires the initiating human to be `M`-coded, the pair to be opposite genders with the same tribe and personality, and both to be unmarried. A pair that reaches 6 points but is not eligible keeps its points and does not marry.
-- Marriage creates a shared house initially positioned at the tribe obelisk. World placement resolves collisions, so the final position can differ.
+- Marriage creates a shared house on a grid of house-sized slots anchored at the tribe obelisk's origin. The house takes the free slot closest to the obelisk, never on top of it. Slots are spaced `house_gap` (1) cells apart and keep that clearance from the obelisk, so humans can walk between houses and reach the obelisk.
 - A human with no home rests at its obelisk when exhausted. Whether that should stay the rule is not yet decided.
 
 House-building is an intended activity. The current prototype does not model a separate resource-gathering and construction process; it creates the shared house when humans marry. Do not describe resource-driven construction as implemented until it exists.

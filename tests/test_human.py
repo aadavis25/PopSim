@@ -26,6 +26,9 @@ class FakeWorld:
     def get_dim(self):
         return [100, 100]
 
+    def is_blocked(self, pos, mover, target=None):
+        return False
+
 
 class LowBoundRng:
     def randint(self, lower, upper):
@@ -225,8 +228,8 @@ class HouseWorld(FakeWorld):
     def __init__(self):
         self.placed = []
 
-    def put_entity(self, entity):
-        self.placed.append(entity)
+    def place_house(self, house, obelysk):
+        self.placed.append(house)
 
 
 def test_conversation_adds_points_and_friends_at_friend_threshold():
@@ -491,7 +494,7 @@ def test_human_without_target_wanders_within_world_bounds():
 def test_hungry_human_targets_and_moves_toward_visible_food():
     human = Human(FakeWorld(), [0, 0], "A", race_with_obelysk(pos=(50, 50)))
     food = FoodNode([10, 0])
-    human._food = 100
+    human._food = 50
     human._can_see = {food}
     human._movement_ticks = human._ticks_per_move - 1
 
@@ -503,7 +506,7 @@ def test_hungry_human_targets_and_moves_toward_visible_food():
 
 def test_human_with_food_above_hunger_threshold_does_not_target_food():
     human = Human(FakeWorld(), [0, 0], "A", race_with_obelysk(pos=(50, 50)))
-    human._food = 101
+    human._food = 51
     human._can_see = {FoodNode([10, 0])}
 
     human.do_something()

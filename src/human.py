@@ -119,11 +119,11 @@ class Human(Entity):
         self.build_house()
 
     def build_house(self):
-        house = House(self._race.get_obelysk().get_pos(), self)
+        house = House(self.get_obelysk().get_pos(), self)
+        self._world.place_house(house, self.get_obelysk())
         self._house = house
         if self._spouse:
             self._spouse._house = house
-        self._world.put_entity(house)
 
     def look_around(self):
         self._can_see.clear()
@@ -199,10 +199,20 @@ class Human(Entity):
         delta_x = self._pos[0] - pos[0]
         delta_y = self._pos[1] - pos[1]
         ratio = abs(delta_x / delta_y) if delta_y != 0 else math.inf
+        step_x = step_y = 0
         if abs(delta_x) > 0 and ratio > 0.5:
-            self._pos[0] -= (1 if delta_x > 0 else -1) if delta_x != 0 else 0
+            step_x = -1 if delta_x > 0 else 1
         if abs(delta_y) > 0 and ratio < 2:
-            self._pos[1] -= (1 if delta_y > 0 else -1) if delta_y != 0 else 0
+            step_y = -1 if delta_y > 0 else 1
+        if step_x and step_y:
+            options = [(step_x, step_y), (step_x, 0), (0, step_y)]
+        elif step_x:
+            options = [(step_x, 0), (step_x, 1), (step_x, -1), (0, 1), (0, -1)]
+        else:
+            options = [(0, step_y), (1, step_y), (-1, step_y), (1, 0), (-1, 0)]
+        for dx, dy in options:
+            if self._try_step(dx, dy):
+                break
         self._food -= 1
 
     def move_randomly(self):
@@ -210,9 +220,23 @@ class Human(Entity):
         x, y = self._pos
         new_x = self._rng.randint(max(0, x - 1), min(width - 1, x + 1))
         new_y = self._rng.randint(max(0, y - 1), min(height - 1, y + 1))
-        self._pos[0] = new_x
-        self._pos[1] = new_y
+        self._try_step(new_x - x, new_y - y)
         self._food -= 1
+
+    def _try_step(self, dx, dy) -> bool:
+        # Humans stack on each other but not on other entities. A human already inside
+        # an obstacle (for example, spawned under one) may still step, or it would be
+        # trapped.
+        x, y = self._pos
+        blocked = self._world.is_blocked
+        target = self._target.entity
+        if blocked([x + dx, y + dy], self, target) and not blocked(
+            [x, y], self, target
+        ):
+            return False
+        self._pos[0] += dx
+        self._pos[1] += dy
+        return True
 
     def nap(self):
         self.stop_talking()
@@ -307,7 +331,7 @@ class Human(Entity):
         return False
 
     def am_hungry(self) -> bool:
-        return self._food <= 100
+        return self._food <= 50
 
     def set_spouse(self, other: Self):
         self._spouse = other

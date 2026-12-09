@@ -1,9 +1,11 @@
 import random
 from types import SimpleNamespace
 
-from src.const import interact_dist, see_dist
+from src.const import food_dim, house_gap, interact_dist, see_dist
+from src.wood_node import WoodNode
 from src import world as world_module
 from src.entity import Entity
+from src.house import House
 from src.race import Race
 from src.world import World
 
@@ -53,6 +55,7 @@ def test_constructor_builds_height_rows_and_width_columns_and_registers_populati
     monkeypatch,
 ):
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
+    monkeypatch.setattr(world_module, "WOOD_NODES", 0)
     monkeypatch.setattr(World, "random_pos", lambda self, dim=None: [2, 3])
     added_entities = []
     monkeypatch.setattr(
@@ -90,6 +93,7 @@ def test_constructor_builds_height_rows_and_width_columns_and_registers_populati
 
 def test_world_creates_race_objects_per_world(monkeypatch):
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
+    monkeypatch.setattr(world_module, "WOOD_NODES", 0)
     monkeypatch.setattr(World, "random_pos", lambda self, dim=None: [2, 3])
     added_entities = []
     monkeypatch.setattr(
@@ -109,6 +113,7 @@ def test_world_creates_race_objects_per_world(monkeypatch):
 def test_world_construction_does_not_create_path_map_cache(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
+    monkeypatch.setattr(world_module, "WOOD_NODES", 0)
     monkeypatch.setattr(World, "random_pos", lambda self, dim=None: [2, 3])
     monkeypatch.setattr(World, "put_entity", lambda self, entity: None)
 
@@ -432,3 +437,85 @@ def test_same_seed_gives_the_same_humans_after_ticks():
         )
 
     assert run() == run()
+
+
+def test_obelisks_sit_in_corners_at_the_margin():
+    world = World(900, 900, 0, rng=random.Random(1))
+    positions = {tuple(r.get_obelysk().get_pos()) for r in world._races}
+    assert positions == {(10, 10), (10, 880), (880, 10), (880, 880)}
+
+
+def test_world_spawns_wood_nodes_with_food_node_dimensions(monkeypatch):
+    monkeypatch.setattr(world_module, "WOOD_NODES", 3)
+    world = World(900, 900, 0, rng=random.Random(1))
+    wood = [e for e in world.get_entities() if isinstance(e, WoodNode)]
+    assert len(wood) == 3
+    assert all(w.get_dim() == food_dim for w in wood)
+
+
+def empty_world(monkeypatch):
+    monkeypatch.setattr(world_module, "FOOD_NODES", 0)
+    monkeypatch.setattr(world_module, "WOOD_NODES", 0)
+    return World(100, 100, 0, rng=random.Random(1))
+
+
+def test_human_sidesteps_an_obstacle_in_its_path(monkeypatch):
+    world = empty_world(monkeypatch)
+    world.put_entity(WoodNode([49, 39]))
+    human = world_module.Human(world, [48, 40], "A", world._races[0], random.Random(1))
+    world.put_entity(human)
+    goal = Entity([80, 40])
+
+    human.move_toward(goal)
+
+    assert human.get_pos() == [49, 41]
+
+
+def test_humans_stack_but_other_entities_block(monkeypatch):
+    world = empty_world(monkeypatch)
+    wood = WoodNode([50, 50])
+    world.put_entity(wood)
+    first = world_module.Human(world, [30, 30], "A", world._races[0], random.Random(1))
+    second = world_module.Human(world, [30, 30], "A", world._races[0], random.Random(2))
+    world.put_entity(first)
+    world.put_entity(second)
+
+    assert not world.is_blocked([30, 30], first)
+    assert world.is_blocked([51, 51], first)
+    assert not world.is_blocked([51, 51], first, target=wood)
+    assert world.is_blocked([-1, 0], first)
+
+
+def test_houses_fill_free_grid_slots_beside_the_obelysk_not_on_it(monkeypatch):
+    world = empty_world(monkeypatch)
+    race = world._races[0]
+    obelysk = race.get_obelysk()
+    ox, oy = obelysk.get_pos()
+    ow, oh = obelysk.get_dim()
+    houses = [House(obelysk.get_pos(), None) for _ in range(6)]
+
+    for house in houses:
+        world.place_house(house, obelysk)
+
+    hw, hh = houses[0].get_dim()
+    positions = {tuple(h.get_pos()) for h in houses}
+    assert len(positions) == len(houses)
+    for x, y in positions:
+        assert (x - ox) % (hw + house_gap) == 0 and (y - oy) % (hh + house_gap) == 0
+        gap = max(ox - (x + hw), x - (ox + ow), oy - (y + hh), y - (oy + oh))
+        assert house_gap <= gap < hw + 2 * house_gap
+    for first in houses:
+        for second in houses:
+            if first is not second:
+                (ax, ay), (bx, by) = first.get_pos(), second.get_pos()
+                assert max(abs(ax - bx) - hw, abs(ay - by) - hh) >= house_gap
+
+
+def test_houses_queued_in_one_tick_do_not_share_a_slot(monkeypatch):
+    world = empty_world(monkeypatch)
+    obelysk = world._races[0].get_obelysk()
+    world._is_ticking = True
+    houses = [House(obelysk.get_pos(), None) for _ in range(3)]
+    for house in houses:
+        world.place_house(house, obelysk)
+    assert len({tuple(h.get_pos()) for h in houses}) == 3

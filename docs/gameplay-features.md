@@ -7,7 +7,7 @@ Items marked **ask first** change scope or the player's role, so they need a dec
 ## Current state
 
 - The player watches a Pygame grid. Input handling is limited to closing the window (`main.py`, `grid_loop`).
-- Rendering draws every entity: humans in their tribe colour, obelisks, food nodes, and houses (`src/renderer.py`).
+- Rendering draws every entity: humans in their tribe colour, obelisks, food nodes, wood nodes (dark green, no behavior yet), and houses (`src/renderer.py`).
 - There are no controls, no selection, and no readouts beyond what the grid shows.
 - The run is configured by world size and population (`-w`, `--height`, `-p`), the seed (`--seed`), and optionally a fixed headless tick count (`--ticks`). The seed is printed at startup.
 

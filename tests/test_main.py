@@ -93,6 +93,7 @@ def test_parse_args_accepts_seed_and_zero_headless_ticks():
 
 def test_main_runs_requested_ticks_without_opening_pygame(monkeypatch, capsys):
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
+    monkeypatch.setattr(world_module, "WOOD_NODES", 0)
     monkeypatch.setattr(
         main,
         "Game",
@@ -207,6 +208,7 @@ def test_game_quit_renders_frames_caps_fps_and_joins_world_thread(monkeypatch):
 
 def test_real_small_world_runs_headless_and_quits(monkeypatch):
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
+    monkeypatch.setattr(world_module, "WOOD_NODES", 0)
     game = main.Game(40, 50, 0)
     threads = track_threads(monkeypatch)
     event_batches = iter(([], [pg.event.Event(pg.QUIT)]))

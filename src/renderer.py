@@ -5,6 +5,7 @@ from src.food_node import FoodNode
 from src.house import House
 from src.human import Human
 from src.obelysk import Obelysk
+from src.wood_node import WoodNode
 
 
 class GridRenderer:
@@ -35,3 +36,5 @@ class GridRenderer:
                 )
             elif isinstance(entity, FoodNode):
                 pg.draw.rect(surface, (0, 200, 0), (*pos, *entity.get_dim()))
+            elif isinstance(entity, WoodNode):
+                pg.draw.rect(surface, (0, 60, 0), (*pos, *entity.get_dim()))

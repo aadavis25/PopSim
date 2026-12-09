@@ -24,7 +24,9 @@ TICK_INTERVAL_NS = NANOSECONDS_PER_SECOND / TICKS_PER_SECOND
 
 # dim
 house_dim = [4, 4]
+house_gap = 3
 obelysk_dim = [10, 10]
+obelysk_margin = 10
 food_dim = [2, 2]
 human_dim = [1, 1]
 
@@ -35,6 +37,7 @@ WINDOW_HEIGHT = 900
 TILE_SIZE = 100
 PEOPLE = 200
 FOOD_NODES = int(WINDOW_WIDTH / 100 * WINDOW_HEIGHT / 100)
+WOOD_NODES = FOOD_NODES
 
 
 races = (
@@ -45,3 +48,4 @@ races = (
 )
 
 MAX_TARGET_TICKS = 300
+MAX_FOOD = 1000
