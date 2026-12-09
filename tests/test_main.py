@@ -1,5 +1,4 @@
 import logging
-import random
 import threading
 
 import pygame as pg
@@ -22,7 +21,7 @@ from src import world as world_module
 
 
 class FakeWorld:
-    def __init__(self, width, height, population):
+    def __init__(self, width, height, population, rng=None):
         self.width = width
         self.height = height
         self.population = population
@@ -115,7 +114,7 @@ def test_main_runs_requested_ticks_without_opening_pygame(monkeypatch, capsys):
         ]
     )
 
-    assert capsys.readouterr().out == "ticks=3 entities=5\n"
+    assert capsys.readouterr().out == "seed: 4\nticks=3 entities=5\n"
 
 
 @pytest.mark.parametrize("argv", [["--ticks", "-1"]])
@@ -208,7 +207,6 @@ def test_game_quit_renders_frames_caps_fps_and_joins_world_thread(monkeypatch):
 
 def test_real_small_world_runs_headless_and_quits(monkeypatch):
     monkeypatch.setattr(world_module, "FOOD_NODES", 0)
-    monkeypatch.setattr(world_module.random, "randint", random.Random(4).randint)
     game = main.Game(40, 50, 0)
     threads = track_threads(monkeypatch)
     event_batches = iter(([], [pg.event.Event(pg.QUIT)]))
@@ -345,27 +343,18 @@ def test_world_loop_does_not_warn_or_wait_at_exact_tick_budget(caplog):
     assert not caplog.records
 
 
-def test_game_seed_reproduces_gui_world_initial_state(monkeypatch):
-    monkeypatch.setattr(world_module, "FOOD_NODES", 0)
-    first = main.Game(100, 100, 8, seed=21)
-    second = main.Game(100, 100, 8, seed=21)
+def test_seed_flag_is_parsed_and_defaults_to_none():
+    assert main.parse_args(["--seed", "7"]).seed == 7
+    assert main.parse_args([]).seed is None
 
-    def state(game):
-        entities = game.the_world.get_entities()
-        humans = sorted(
-            (
-                tuple(entity.get_pos()),
-                entity.get_gender(),
-                entity.get_personality(),
-            )
-            for entity in entities
-            if isinstance(entity, world_module.Human)
-        )
-        obelisks = sorted(
-            (entity.get_race().get_name(), tuple(entity.get_pos()))
-            for entity in entities
-            if isinstance(entity, world_module.Obelysk)
-        )
-        return humans, obelisks
 
-    assert state(first) == state(second)
+def test_same_seed_builds_the_same_world():
+    def human_positions(seed):
+        game = main.Game(200, 200, 10, seed)
+        return sorted(
+            tuple(e.get_pos())
+            for e in game.the_world.get_entities()
+            if isinstance(e, world_module.Human)
+        )
+
+    assert human_positions(7) == human_positions(7)

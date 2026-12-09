@@ -9,6 +9,12 @@ class Entity:
         self._pos = pos
         self._nearby = set()
         self._dim = dim
+        self._key = None
+
+    def __hash__(self):
+        # World assigns a per-world key on registration, so set iteration order repeats
+        # for the same seed. Unregistered entities fall back to identity.
+        return id(self) if self._key is None else self._key
 
     def interact(self):
         pass

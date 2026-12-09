@@ -53,7 +53,7 @@ def parse_args(argv=None):
         "-p", "--population", default=PEOPLE, type=positive_int, help="number of people"
     )
     parser.add_argument(
-        "--seed", type=int, help="random seed for a reproducible simulation"
+        "--seed", type=int, default=None, help="random seed for a reproducible run"
     )
     parser.add_argument(
         "--ticks",
@@ -65,10 +65,13 @@ def parse_args(argv=None):
 
 class Game:
     def __init__(self, width, height, population, seed=None):
-        if seed is None:
-            self.the_world = World(width, height, population)
-        else:
-            self.the_world = World(width, height, population, rng=random.Random(seed))
+        self.seed = seed
+        self.the_world = World(
+            width,
+            height,
+            population,
+            rng=random.Random(seed),
+        )
         self.renderer = GridRenderer(width, height)
         pg.init()
         pg.display.set_caption(TITLE)
@@ -146,15 +149,17 @@ class Game:
 
 def main(argv=None):
     args = parse_args(argv)
+    seed = (
+        args.seed if args.seed is not None else random.SystemRandom().randrange(2**32)
+    )
+    print(f"seed: {seed}")
     if args.ticks is not None:
-        world = World(
-            args.width, args.height, args.population, rng=random.Random(args.seed)
-        )
+        world = World(args.width, args.height, args.population, rng=random.Random(seed))
         for _ in range(args.ticks):
             world.tick()
         print(f"ticks={world.get_time()} entities={len(world.get_entities())}")
         return
-    Game(args.width, args.height, args.population, seed=args.seed).main()
+    Game(args.width, args.height, args.population, seed).main()
 
 
 if __name__ == "__main__":

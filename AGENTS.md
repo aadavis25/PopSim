@@ -24,5 +24,5 @@ PopSim is a Python population simulator with a Pygame grid display. The applicat
 
 - Add or update focused pytest coverage for runtime behavior changes and run pytest (see README).
 - For runtime changes, also run the application or a focused check; graphical changes require checking the Pygame window.
-- Keep documentation synchronized with the code: update README for user-facing, setup, or CLI changes; update `docs/game-philosophy.md` for simulation behavior; and update `IMPROVEMENTS.md` when findings, tests, or remaining work change. Remove or revise stale claims.
+- Keep documentation synchronized with the code: update README for user-facing, setup, or CLI changes; update `docs/game-philosophy.md` for simulation behavior; and update `docs/IMPROVEMENTS.md` when findings, tests, or remaining work change. Remove or revise stale claims.
 - Do not commit the local virtual environment created by `setup.sh`.

@@ -4,7 +4,7 @@ import random
 from collections import deque
 from typing import Iterator
 
-from src.const import FOOD_NODES, HUMAN_DIM, OBELYSK_DIM, PERSONALITIES, RACES
+from src.const import FOOD_NODES, human_dim, obelysk_dim, personalities, races
 from src.entity import Entity
 from src.food_node import FoodNode
 from src.human import Human
@@ -23,37 +23,35 @@ def get_y(pos):
 
 class World:
     def __init__(self, width, height, people, rng: random.Random | None = None):
-        self.rng = rng if rng is not None else random.Random()
+
         self._world_dim = [width, height]
-        self._world = [
-            [WorldSquare([x, y]) for x in range(self._world_dim[0])]
-            for y in range(self._world_dim[1])
-        ]
+        self._rng = rng if rng is not None else random.Random()
+        # Sparse grid: (x, y) -> WorldSquare, stored only while the square holds an entity.
+        self._squares = {}
         self._time = 0
-        self._random_entity_choices = None
         self._is_ticking = False
         self._entities_to_add = set()
         self._entities = set()
-        self._entity_order = {}
-        self._ordered_entity_cache = None
+        self._next_key = 0
         self._nodes_within_offsets = {}
-        self._races = [Race(name, color) for name, color in RACES]
+        self._races = [Race(name, color) for name, color in races]
 
         for i in range(people):
             human = Human(
                 self,
-                self.random_pos(HUMAN_DIM),
-                self.rng.choice(PERSONALITIES),
-                self.rng.choice(self._races),
+                self.random_pos(human_dim),
+                self._rng.choice(personalities),
+                self._rng.choice(self._races),
+                self._rng,
             )
+            self._register(human)
             self.get_at(human.get_pos()).append(human)
-            self._entity_order[human] = len(self._entity_order)
             self._entities.add(human)
         for i in range(FOOD_NODES):
             food_node = FoodNode(self.random_pos())
             self.put_entity(food_node)
         for race in self._races:
-            obelisk = Obelysk(self.random_pos(OBELYSK_DIM), race)
+            obelisk = Obelysk(self.random_pos(obelysk_dim), race)
             race.set_obelysk(obelisk)
             self.put_entity(obelisk)
 
@@ -61,8 +59,8 @@ class World:
         if dim is None:
             dim = [1, 1]
         return [
-            self.rng.randint(0, self._world_dim[0] - dim[0]),
-            self.rng.randint(0, self._world_dim[1] - dim[1]),
+            self._rng.randint(0, self._world_dim[0] - dim[0]),
+            self._rng.randint(0, self._world_dim[1] - dim[1]),
         ]
 
     def valid_pos(self, x, y):
@@ -75,19 +73,23 @@ class World:
                 max(0, y - 1), min(self._world_dim[1] - 1, y + 1) + 1
             ):
                 if neighbor_x != x or neighbor_y != y:
-                    yield self._world[neighbor_y][neighbor_x]
+                    yield self._square_at([neighbor_x, neighbor_y])
 
     def find_first_neighbor(self, start_node, func, args):
-        visited = {start_node}
+        # Visited is keyed by position: empty squares are not stored, so object identity
+        # cannot mark them as seen.
+        start = tuple(start_node.get_pos())
+        visited = {start}
         queue = deque([start_node])
         while queue:
             node = queue.popleft()
             for neighbor in self.get_adjacent_nodes(node.get_pos()):
-                if neighbor in visited:
+                key = tuple(neighbor.get_pos())
+                if key in visited:
                     continue
                 if func(neighbor, args):
                     return neighbor
-                visited.add(neighbor)
+                visited.add(key)
                 queue.append(neighbor)
         return None
 
@@ -102,42 +104,59 @@ class World:
         width, height = thing.get_dim()
         for x in range(old_x, old_x + width):
             for y in range(old_y, old_y + height):
-                square = self.get_at([x, y])
-                if thing in square.get_entities():
-                    square.remove(thing)
+                self._discard((x, y), thing)
         new = thing.get_pos()
         new_x, new_y = get_x(new), get_y(new)
         for x in range(new_x, new_x + width):
             for y in range(new_y, new_y + height):
                 self.get_at([x, y]).append(thing)
 
+    def _discard(self, key, thing):
+        square = self._squares.get(key)
+        if square is None or thing not in square.get_entities():
+            return
+        square.remove(thing)
+        if not square.get_entities():
+            del self._squares[key]
+
     def tick(self):
         self._time += 1
+        # Queue additions so placement happens only between tick iterations.
         self._is_ticking = True
         try:
-            for entity in self.ordered_entities(self._entities):
+            for entity in self._entities:
                 self.do_tick(entity)
         finally:
             self._is_ticking = False
-            additions = self.ordered_entities(self._entities_to_add)
+            additions = tuple(self._entities_to_add)
             self._entities_to_add.clear()
             for entity in additions:
                 self.put_entity(entity)
 
+    def _register(self, entity: Entity):
+        if entity._key is None:
+            entity._key = self._next_key
+            self._next_key += 1
+
     def put_entity(self, entity: Entity):
-        self._entity_order.setdefault(entity, len(self._entity_order))
+        self._register(entity)
         if self._is_ticking:
             self._entities_to_add.add(entity)
             return
         if entity not in self._entities:
             self._entities.add(entity)
-            self._random_entity_choices = None
-            self._ordered_entity_cache = None
+
         pos = entity.get_pos()
         if not self.nothing_here(entity, entity.get_dim()):
-            pos = self.find_first_neighbor(
+            found = self.find_first_neighbor(
                 self.get_at(pos), self.nothing_here, entity.get_dim()
-            ).get_pos()
+            )
+            if found is None:
+                raise ValueError(
+                    f"no free location for {type(entity).__name__} in a "
+                    f"{self._world_dim[0]}x{self._world_dim[1]} world"
+                )
+            pos = found.get_pos()
             entity.set_pos([get_x(pos), get_y(pos)])
         width, height = entity.get_dim()
         for x in range(get_x(pos), get_x(pos) + width):
@@ -155,7 +174,7 @@ class World:
             return False
         for cell_x in range(x, x + width):
             for cell_y in range(y, y + height):
-                for e in self.get_at([cell_x, cell_y]).get_entities():
+                for e in self._square_at([cell_x, cell_y]).get_entities():
                     if not isinstance(e, Human):
                         return False
         return True
@@ -170,37 +189,23 @@ class World:
         return self._time
 
     def get_at(self, pos) -> WorldSquare:
-        return self._world[get_y(pos)][get_x(pos)]
+        # Returns the stored square, creating it for writes.
+        x, y = get_x(pos), get_y(pos)
+        if not self.valid_pos(x, y):
+            raise IndexError(f"position {(x, y)} is outside the world")
+        square = self._squares.get((x, y))
+        if square is None:
+            square = self._squares[(x, y)] = WorldSquare([x, y])
+        return square
 
-    def ordered_entities(self, entities):
-        if entities is self._entities:
-            if self._ordered_entity_cache is None or len(
-                self._ordered_entity_cache
-            ) != len(entities):
-                for entity in entities:
-                    self._entity_order.setdefault(entity, len(self._entity_order))
-                self._ordered_entity_cache = tuple(
-                    sorted(entities, key=self._entity_order.__getitem__)
-                )
-            return self._ordered_entity_cache
-        for entity in entities:
-            self._entity_order.setdefault(entity, len(self._entity_order))
-        return sorted(entities, key=self._entity_order.__getitem__)
-
-    def get_random_entity(self, exclude=None):
-        choices = getattr(self, "_random_entity_choices", None)
-        if choices is None or len(choices) != len(self._entities):
-            choices = tuple(self.ordered_entities(self._entities))
-        if exclude is None:
-            return self.rng.choice(choices)
-        if len(choices) == 1 and choices[0] is exclude:
-            return None
-        entity = self.rng.choice(choices)
-        while entity is exclude:
-            entity = self.rng.choice(choices)
-        return entity
+    def _square_at(self, pos) -> WorldSquare:
+        # Read-only: an empty square is returned unstored, so reads do not grow the grid.
+        x, y = get_x(pos), get_y(pos)
+        square = self._squares.get((x, y))
+        return square if square is not None else WorldSquare([x, y])
 
     def get_nodes_within(self, pos, dist) -> Iterator[WorldSquare]:
+        # Yields only squares that hold entities.
         offsets = self._nodes_within_offsets.get(dist)
         if offsets is None:
             max_distance_squared = dist * dist
@@ -216,9 +221,8 @@ class World:
             self._nodes_within_offsets[dist] = offsets
 
         x, y = get_x(pos), get_y(pos)
-        width, height = self._world_dim
+        squares = self._squares
         for offset_x, offset_y in offsets:
-            node_x = x + offset_x
-            node_y = y + offset_y
-            if 0 <= node_x < width and 0 <= node_y < height:
-                yield self._world[node_y][node_x]
+            square = squares.get((x + offset_x, y + offset_y))
+            if square is not None:
+                yield square
